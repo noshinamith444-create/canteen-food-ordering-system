@@ -188,29 +188,7 @@ public class StudentActivity extends Activity {
         greetCol.addView(Ui.text(this, "MES Canteen • Test Mode", 11, Color.parseColor("#99F6E4"), false));
         profileBtn.addView(greetCol);
 
-        profileBtn.setOnClickListener(v -> {
-            android.widget.PopupMenu menu = new android.widget.PopupMenu(this, profileBtn);
-            menu.getMenu().add(0, 1, 0, "👤  Profile & Settings");
-            menu.getMenu().add(0, 2, 1, "🧾  My Orders");
-            menu.getMenu().add(0, 3, 2, "🚪  Logout");
-            menu.setOnMenuItemClickListener(mi -> {
-                if (mi.getItemId() == 1) {
-                    showSettings();
-                    return true;
-                } else if (mi.getItemId() == 2) {
-                    activeTab = "Orders";
-                    refresh();
-                    return true;
-                } else if (mi.getItemId() == 3) {
-                    Firebase.clearSession();
-                    startActivity(new Intent(this, MainActivity.class));
-                    finish();
-                    return true;
-                }
-                return false;
-            });
-            menu.show();
-        });
+        profileBtn.setOnClickListener(v -> showProfileDropdown(profileBtn));
         topRow.addView(profileBtn);
 
         TextView logout = Ui.text(this, "Logout", 12, Ui.WHITE, true);
@@ -320,6 +298,58 @@ public class StudentActivity extends Activity {
         outer.addView(bottomNavBox, nlp);
 
         setContentView(outer);
+    }
+
+    private void showProfileDropdown(View anchor) {
+        if (isFinishing() || isDestroyed()) return;
+        FrameLayout wrapper = new FrameLayout(this);
+        wrapper.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 10));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.roundedStroke(Ui.WHITE, Color.parseColor("#CBD5E1"), 16, this));
+        card.setElevation(Ui.dp(this, 10));
+        card.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        card.setMinimumWidth(Ui.dp(this, 210));
+        wrapper.addView(card);
+
+        final android.widget.PopupWindow popup = new android.widget.PopupWindow(
+                wrapper,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(Ui.dp(this, 10));
+
+        String[] labels = {"👤  Profile & Settings", "🧾  My Orders", "🚪  Logout"};
+        int[] colors = {Ui.DARK, Ui.DARK, Color.parseColor("#DC2626")};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            if (i > 0) {
+                View div = new View(this);
+                div.setBackgroundColor(Color.parseColor("#F1F5F9"));
+                card.addView(div, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)));
+            }
+            TextView item = Ui.text(this, labels[i], 14, colors[i], true);
+            item.setPadding(Ui.dp(this, 18), Ui.dp(this, 13), Ui.dp(this, 22), Ui.dp(this, 13));
+            item.setOnClickListener(v -> {
+                popup.dismiss();
+                if (idx == 0) {
+                    showSettings();
+                } else if (idx == 1) {
+                    activeTab = "Orders";
+                    refresh();
+                } else {
+                    Firebase.clearSession();
+                    startActivity(new Intent(this, MainActivity.class));
+                    finish();
+                }
+            });
+            card.addView(item);
+        }
+        popup.showAsDropDown(anchor, 0, Ui.dp(this, 8));
     }
 
     private void refresh() {
