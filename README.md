@@ -10,6 +10,16 @@ and orders sync across phones. Firebase is called through its REST
 APIs with `HttpURLConnection` + `org.json` (both built into
 Android) - no Firebase SDK - see `Firebase.java`.
 
+## Screenshots
+
+| Login | Student menu | Orders & pickup code |
+|---|---|---|
+| ![Login](screenshots/01-login.jpg) | ![Student menu](screenshots/02-student-menu.jpg) | ![Orders](screenshots/03-orders-pickup-code.jpg) |
+
+| Manager orders | Manager: add item |
+|---|---|
+| ![Manager orders](screenshots/04-manager-orders.jpg) | ![Add item](screenshots/05-manager-add-item.jpg) |
+
 ## How to run
 
 1. Unzip this project.
