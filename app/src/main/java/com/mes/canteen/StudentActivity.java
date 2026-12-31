@@ -34,6 +34,10 @@ import java.util.Map;
  */
 public class StudentActivity extends Activity {
 
+    // Max portions of one item per order: enough to order for a
+    // small friend group, still limits fake bookings / stock drain.
+    static final int MAX_QTY_PER_ITEM = 4;
+
     private DBHelper db;
     private String userId;
     private String userName, userEmail;
@@ -596,8 +600,8 @@ public class StudentActivity extends Activity {
 
     private void changeQty(DBHelper.MenuItem item, int delta) {
         int qty = (cart.containsKey(item.id) ? cart.get(item.id) : 0) + delta;
-        if (qty > 2) {
-            toast("Max 2 portions per item (fake-booking rule)");
+        if (qty > MAX_QTY_PER_ITEM) {
+            toast("Max " + MAX_QTY_PER_ITEM + " portions per item (fake-booking rule)");
             return;
         }
         if (qty > item.stock) {
@@ -1210,7 +1214,7 @@ public class StudentActivity extends Activity {
     }
 
     /** Add a past order's items back to the cart, respecting the same
-     *  rules as normal ordering: session open, stock, max 2 per item,
+     *  rules as normal ordering: session open, stock, max MAX_QTY_PER_ITEM per item,
      *  and one active order at a time. */
     private void reorder(DBHelper.Order o) {
         if (db.hasActiveOrder(userId)) {
@@ -1234,10 +1238,10 @@ public class StudentActivity extends Activity {
                 continue;
             }
             int existing = cart.containsKey(item.id) ? cart.get(item.id) : 0;
-            int canAdd = Math.min(oi.qty, Math.min(2 - existing, item.stock - existing));
+            int canAdd = Math.min(oi.qty, Math.min(MAX_QTY_PER_ITEM - existing, item.stock - existing));
             if (canAdd <= 0) {
                 skipped.append(item.name).append(item.stock <= 0
-                        ? " (sold out), " : " (max 2 / low stock), ");
+                        ? " (sold out), " : " (max " + MAX_QTY_PER_ITEM + " / low stock), ");
                 continue;
             }
             cart.put(item.id, existing + canAdd);
@@ -1325,7 +1329,7 @@ public class StudentActivity extends Activity {
                 "1. Order from the current session menu and pay first through the test checkout (TEST MODE - no real money).\n" +
                 "2. After payment succeeds you get a pickup code, e.g. A-903.\n" +
                 "3. When status is Ready, show the code at the counter. Nothing to pay there.\n" +
-                "4. One active order at a time, max 2 of any item.\n" +
+                "4. One active order at a time, max " + MAX_QTY_PER_ITEM + " of any item.\n" +
                 "5. Cancel while Pending = full refund (test). After Ready, not collecting = no-show strike and no refund.",
                 14, Ui.GREY, false);
         rules.setLineSpacing(0, 1.3f);

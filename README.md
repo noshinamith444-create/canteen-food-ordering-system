@@ -35,7 +35,7 @@ Student:
 - Register and login
 - Session-wise menu (Breakfast / Lunch / Snacks) with live stock
   count and Sold Out items
-- Cart with maximum 2 portions per item
+- Cart with maximum 4 portions per item
 - Pay first through the test checkout (no real money), then
   get a pickup code (e.g. A-237); nothing to pay at the counter
 - Track order status: Pending -> Ready -> Collected and Paid
@@ -57,7 +57,7 @@ Admin (Canteen Manager):
 
 - Every order is tied to a registered student account and name.
 - Only **one active order** per student at a time.
-- Maximum **2 portions per item** per order.
+- Maximum **4 portions per item** per order.
 - Free cancel only while Pending, not after Ready.
 - **No-show strikes:** manager marks a Ready order as No-show.
   1st strike = warning, 2nd strike = ordering blocked 3 days,
