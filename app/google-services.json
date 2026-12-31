@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "529663316511",
+    "project_id": "canteen-food-ordering-f071c",
+    "storage_bucket": "canteen-food-ordering-f071c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:529663316511:android:ac73c34121795d777bbb2a",
+        "android_client_info": {
+          "package_name": "com.mes.canteen"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBR3qlngGLAbfQRknEKrtX_UPh_Pc__TzA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
