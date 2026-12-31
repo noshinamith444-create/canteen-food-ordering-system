@@ -14,7 +14,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.File;
+import android.util.Base64;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Small design helpers so the app looks like a modern food app
@@ -125,7 +128,7 @@ public class Ui {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, widthDp), dp(c, heightDp));
         frame.setLayoutParams(lp);
 
-        int[] pair = PLACEHOLDERS[(int) Math.abs(item.id % PLACEHOLDERS.length)];
+        int[] pair = PLACEHOLDERS[Math.abs(item.id.hashCode() % PLACEHOLDERS.length)];
         GradientDrawable grad = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR, pair);
         grad.setCornerRadius(dp(c, 14));
@@ -137,8 +140,8 @@ public class Ui {
         frame.addView(emoji, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        if (item.imagePath != null && new File(item.imagePath).exists()) {
-            Bitmap bmp = decodeSampled(item.imagePath, 400, 400);
+        if (item.photoBase64 != null) {
+            Bitmap bmp = decodeBase64(item.photoBase64);
             if (bmp != null) {
                 ImageView img = new ImageView(c);
                 img.setImageBitmap(bmp);
@@ -148,6 +151,26 @@ public class Ui {
             }
         }
         return frame;
+    }
+
+    private static final Map<String, Bitmap> PHOTO_CACHE = new HashMap<>();
+
+    /** Decode a menu photo stored as base64 in Firestore (cached). */
+    public static Bitmap decodeBase64(String base64) {
+        String key = base64.length() + ":" + base64.hashCode();
+        Bitmap cached = PHOTO_CACHE.get(key);
+        if (cached != null) return cached;
+        try {
+            byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bmp != null) {
+                if (PHOTO_CACHE.size() > 40) PHOTO_CACHE.clear();
+                PHOTO_CACHE.put(key, bmp);
+            }
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** Decode a photo scaled down so big camera images don't crash the app. */

@@ -20,8 +20,12 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,22 +51,81 @@ public class AdminActivity extends Activity {
     private LinearLayout ordersListBox;
     private ImageView imgPreview;
     private TextView imgLabel;
-    private String pendingImagePath = null;   // photo chosen for the new item
-    private long imageForItemId = -1;          // existing item getting a new photo
+    private String pendingPhotoBase64 = null;  // photo chosen for the new item
+    private String imageForItemId = null;      // existing item getting a new photo
+    private final Handler poller = new Handler(Looper.getMainLooper());
+    private boolean polling = false;
+    private boolean dialogOpen = false;
     private boolean addFormExpanded = false;   // add-item form collapsed by default
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        db = new DBHelper(this);
+        db = new DBHelper();
         buildUi();
         refresh();
+        loadFromCloud(true);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
+        loadFromCloud(false);
+        startPolling();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        polling = false;
+        poller.removeCallbacksAndMessages(null);
+    }
+
+    /** Refresh menu/stock/orders from Firestore (multi-phone sync).
+     *  While the manager is typing (add-item form open, search focused
+     *  or a dialog open) only safe parts re-render, so input/focus
+     *  is never lost. */
+    private void loadFromCloud(boolean first) {
+        db.loadAll(error -> {
+            if (error != null) {
+                if (first || !db.loadedOnce)
+                    toast("Could not load from server: " + error);
+                return;
+            }
+            if (dialogOpen) return;
+            renderTabs();
+            if ("Orders".equals(tab)) {
+                // Rebuild prep summary + groups, but keep the search
+                // box (and its focus/text) untouched when focused.
+                View focused = getCurrentFocus();
+                if (focused instanceof EditText) renderOrderGroups();
+                else renderOrdersTab();
+            } else if ("Menu".equals(tab)) {
+                if (!addFormExpanded) renderMenuTab();
+            } else {
+                renderReportTab();
+            }
+        });
+    }
+
+    private void startPolling() {
+        if (polling) return;
+        polling = true;
+        poller.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!polling) return;
+                loadFromCloud(false);
+                poller.postDelayed(this, 5000);
+            }
+        }, 5000);
+    }
+
+    /** Run a cloud write, toast on error, then refresh from server. */
+    private void afterWrite(String okMsg, String error) {
+        if (error != null) toast(error);
+        else if (okMsg != null) toast(okMsg);
+        loadFromCloud(false);
     }
 
     private void buildUi() {
@@ -85,6 +148,7 @@ public class AdminActivity extends Activity {
         logout.setBackground(Ui.rounded(Color.parseColor("#33FFFFFF"), 20, this));
         logout.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         logout.setOnClickListener(v -> {
+            Firebase.clearSession();
             startActivity(new Intent(this, MainActivity.class));
             finish();
         });
@@ -172,8 +236,8 @@ public class AdminActivity extends Activity {
         imgPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
         imgPreview.setBackground(Ui.rounded(Color.parseColor("#FFF1E0"), 14, this));
         imgPreview.setClipToOutline(true);
-        if (pendingImagePath != null) {
-            Bitmap b = Ui.decodeSampled(pendingImagePath, 300, 300);
+        if (pendingPhotoBase64 != null) {
+            Bitmap b = Ui.decodeBase64(pendingPhotoBase64);
             if (b != null) imgPreview.setImageBitmap(b);
         }
         photoRow.addView(imgPreview);
@@ -184,7 +248,7 @@ public class AdminActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         pilp.setMargins(Ui.dp(this, 14), 0, 0, 0);
         photoInfo.setLayoutParams(pilp);
-        imgLabel = Ui.text(this, pendingImagePath == null
+        imgLabel = Ui.text(this, pendingPhotoBase64 == null
                 ? "No photo yet\nStudents see a colourful placeholder"
                 : "Photo selected ✓", 13, Ui.GREY, false);
         photoInfo.addView(imgLabel);
@@ -194,7 +258,7 @@ public class AdminActivity extends Activity {
         pick.setAllCaps(false);
         pick.setTextColor(Ui.WHITE);
         pick.setBackground(Ui.rounded(Ui.ORANGE, 12, this));
-        pick.setOnClickListener(v -> pickImage(-1));
+        pick.setOnClickListener(v -> pickImage(null));
         photoInfo.addView(pick);
         photoRow.addView(photoInfo);
         body.addView(photoRow);
@@ -293,8 +357,8 @@ public class AdminActivity extends Activity {
         lp.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
         b.setLayoutParams(lp);
         b.setOnClickListener(v -> {
-            db.setSetting("ordering_override", value);
-            toast("Ordering: " + label);
+            db.setOrderingOverride(value, error -> afterWrite(
+                    error == null ? "Ordering: " + label : null, error));
             refresh();
         });
         return b;
@@ -345,7 +409,8 @@ public class AdminActivity extends Activity {
         card.addView(Ui.spacer(this, 10));
 
         LinearLayout actions = Ui.row(this);
-        actions.addView(smallBtn("−1", Ui.GREY, v -> { db.changeStock(item.id, -1); refresh(); }));
+        actions.addView(smallBtn("−1", Ui.GREY, v -> db.changeStock(item.id, -1,
+                error -> afterWrite(null, error))));
         // Tap the stock number to type an exact value (1, 2, 3, 4...)
         TextView stockNum = Ui.text(this, String.valueOf(item.stock), 16, Ui.DARK, true);
         stockNum.setGravity(Gravity.CENTER);
@@ -357,19 +422,28 @@ public class AdminActivity extends Activity {
         stockNum.setLayoutParams(slp);
         stockNum.setOnClickListener(v -> editStock(item));
         actions.addView(stockNum);
-        actions.addView(smallBtn("+1", Ui.GREEN, v -> { db.changeStock(item.id, 1); refresh(); }));
+        actions.addView(smallBtn("+1", Ui.GREEN, v -> db.changeStock(item.id, 1,
+                error -> afterWrite(null, error))));
         card.addView(actions);
         card.addView(Ui.spacer(this, 8));
 
         LinearLayout actions2 = Ui.row(this);
         actions2.addView(smallBtn("📷 Photo", Ui.ORANGE, v -> pickImage(item.id)));
         actions2.addView(smallBtn("✏️ Edit", Color.parseColor("#2563EB"), v -> editItem(item)));
-        actions2.addView(smallBtn("Delete", Ui.PRIMARY, v -> new AlertDialog.Builder(this)
-                .setTitle("Remove " + item.name + "?")
-                .setMessage("It will disappear from the student menu.")
-                .setPositiveButton("Remove", (d, w) -> { db.deleteMenuItem(item.id); refresh(); })
-                .setNegativeButton("Cancel", null)
-                .show()));
+        actions2.addView(smallBtn("Delete", Ui.PRIMARY, v -> {
+            dialogOpen = true;
+            new AlertDialog.Builder(this)
+                    .setTitle("Remove " + item.name + "?")
+                    .setMessage("It will disappear from the student menu.")
+                    .setPositiveButton("Remove", (d, w) -> {
+                        dialogOpen = false;
+                        db.deleteMenuItem(item.id, error -> afterWrite(
+                                error == null ? item.name + " removed" : null, error));
+                    })
+                    .setNegativeButton("Cancel", (d, w) -> dialogOpen = false)
+                    .setOnCancelListener(d -> dialogOpen = false)
+                    .show();
+        }));
         card.addView(actions2);
         return card;
     }
@@ -400,19 +474,21 @@ public class AdminActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setPadding(pad, Ui.dp(this, 8), pad, 0);
         box.addView(input);
+        dialogOpen = true;
         new AlertDialog.Builder(this)
                 .setTitle("Set stock for " + item.name)
                 .setView(box)
                 .setPositiveButton("Save", (d, w) -> {
+                    dialogOpen = false;
                     try {
                         int value = Integer.parseInt(input.getText().toString().trim());
-                        db.setStock(item.id, value);
-                        refresh();
+                        db.setStock(item.id, value, error -> afterWrite(null, error));
                     } catch (NumberFormatException e) {
                         toast("Enter a number like 1, 2, 3, 4");
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Cancel", (d, w) -> dialogOpen = false)
+                .setOnCancelListener(d -> dialogOpen = false)
                 .show();
     }
 
@@ -450,11 +526,13 @@ public class AdminActivity extends Activity {
                 "Orders already placed keep their old name and price.",
                 12, Ui.GREY, false));
 
+        dialogOpen = true;
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Edit item")
                 .setView(box)
                 .setPositiveButton("Save", null) // handled below so invalid input keeps dialog open
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Cancel", (d, w) -> dialogOpen = false)
+                .setOnCancelListener(d -> dialogOpen = false)
                 .create();
         dialog.setOnShowListener(d -> dialog
                 .getButton(AlertDialog.BUTTON_POSITIVE)
@@ -476,13 +554,11 @@ public class AdminActivity extends Activity {
                         toast("Price must be more than ₹0");
                         return;
                     }
-                    if (db.updateMenuItem(item.id, name, price, spEditVeg.getSelectedItemPosition() == 0)) {
-                        toast(name + " updated ✓");
-                        dialog.dismiss();
-                        refresh();
-                    } else {
-                        toast("Could not update item");
-                    }
+                    dialogOpen = false;
+                    dialog.dismiss();
+                    db.updateMenuItem(item.id, name, price,
+                            spEditVeg.getSelectedItemPosition() == 0,
+                            error -> afterWrite(error == null ? name + " updated ✓" : null, error));
                 }));
         dialog.show();
     }
@@ -498,11 +574,12 @@ public class AdminActivity extends Activity {
         try {
             double price = Double.parseDouble(priceText);
             int stock = Integer.parseInt(stockText);
-            db.addMenuItem(name, price, (String) spSession.getSelectedItem(),
-                    stock, pendingImagePath, "🍽️", spVeg.getSelectedItemPosition() == 0);
-            pendingImagePath = null;
+            String photo = pendingPhotoBase64;
+            pendingPhotoBase64 = null;
             addFormExpanded = false;
-            toast(name + " added to menu 🎉");
+            db.addMenuItem(name, price, (String) spSession.getSelectedItem(),
+                    stock, photo, spVeg.getSelectedItemPosition() == 0,
+                    error -> afterWrite(error == null ? name + " added to menu 🎉" : null, error));
             refresh();
         } catch (NumberFormatException e) {
             toast("Price and stock must be numbers");
@@ -511,7 +588,7 @@ public class AdminActivity extends Activity {
 
     // ---------------- Photo picking ----------------
 
-    private void pickImage(long itemId) {
+    private void pickImage(String itemId) {
         imageForItemId = itemId;
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
         intent.setType("image/*");
@@ -525,37 +602,54 @@ public class AdminActivity extends Activity {
         if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
-        String path = copyImageToAppStorage(uri);
-        if (path == null) {
+        String base64 = encodePhoto(uri);
+        if (base64 == null) {
             toast("Could not load that photo");
             return;
         }
-        if (imageForItemId > 0) {
-            db.updateMenuImage(imageForItemId, path);
-            toast("Photo updated ✓");
+        if (imageForItemId != null) {
+            db.updateMenuPhoto(imageForItemId, base64,
+                    error -> afterWrite(error == null ? "Photo updated ✓" : null, error));
         } else {
-            pendingImagePath = path;
+            pendingPhotoBase64 = base64;
             toast("Photo selected ✓");
+            refresh();
         }
-        imageForItemId = -1;
-        refresh();
+        imageForItemId = null;
     }
 
-    /** Copy the chosen photo into app storage so it stays after restart. */
-    private String copyImageToAppStorage(Uri uri) {
+    /**
+     * Compress the chosen photo to a small JPEG (max ~400px, quality 60)
+     * and base64-encode it for Firestore. Keeps the menu document far
+     * below the 1 MB limit and syncs the photo to every phone.
+     */
+    private String encodePhoto(Uri uri) {
         try {
-            File dir = new File(getFilesDir(), "menu_images");
-            if (!dir.exists()) dir.mkdirs();
-            File out = new File(dir, "img_" + System.currentTimeMillis() + ".jpg");
             InputStream in = getContentResolver().openInputStream(uri);
             if (in == null) return null;
-            FileOutputStream fos = new FileOutputStream(out);
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
-            fos.close();
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeStream(in, null, o);
             in.close();
-            return out.getAbsolutePath();
+            int sample = 1;
+            while (o.outWidth / sample > 800 || o.outHeight / sample > 800) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            in = getContentResolver().openInputStream(uri);
+            Bitmap bmp = BitmapFactory.decodeStream(in, null, o);
+            if (in != null) in.close();
+            if (bmp == null) return null;
+            int max = 400;
+            if (bmp.getWidth() > max || bmp.getHeight() > max) {
+                float scale = Math.min((float) max / bmp.getWidth(),
+                        (float) max / bmp.getHeight());
+                bmp = Bitmap.createScaledBitmap(bmp,
+                        Math.max(1, Math.round(bmp.getWidth() * scale)),
+                        Math.max(1, Math.round(bmp.getHeight() * scale)), true);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 60, out);
+            return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
         } catch (Exception e) {
             return null;
         }
@@ -672,44 +766,59 @@ public class AdminActivity extends Activity {
         card.addView(Ui.text(this, o.itemsText, 14, Ui.GREY, false));
         card.addView(Ui.text(this, o.session + " • " + o.createdAt + " • " + Ui.rupees(o.total),
                 13, Ui.GREY, false));
+        if (o.paymentStatus != null && !o.paymentStatus.isEmpty()) {
+            boolean refunded = "Refunded (Test)".equals(o.paymentStatus);
+            card.addView(Ui.spacer(this, 6));
+            LinearLayout payRow = Ui.row(this);
+            payRow.addView(Ui.pill(this, refunded ? "↩️ Refunded (Test)" : "Paid ✓ (Test)",
+                    refunded ? Color.parseColor("#FFF1E0") : Color.parseColor("#E6F4EA"),
+                    refunded ? Ui.ORANGE : Ui.GREEN));
+            TextView payDetail = Ui.text(this, "  " + o.paymentMethod
+                    + (o.paymentId.isEmpty() ? "" : " • " + o.paymentId), 12, Ui.GREY, false);
+            payDetail.setSingleLine(true);
+            payDetail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            payRow.addView(payDetail);
+            card.addView(payRow);
+        }
 
         if (DBHelper.STATUS_PENDING.equals(o.status)) {
             card.addView(Ui.spacer(this, 10));
             TextView ready = actionBtn("Mark Ready ✓", Ui.GREEN);
-            ready.setOnClickListener(v -> {
-                db.updateOrderStatus(o.id, DBHelper.STATUS_READY);
-                toast(o.code + " is Ready — student timeline updated ✓");
-                refresh();
-            });
+            ready.setOnClickListener(v -> db.updateOrderStatus(o.id,
+                    DBHelper.STATUS_READY, error -> afterWrite(error == null
+                            ? o.code + " is Ready — student timeline updated ✓" : null, error)));
             card.addView(ready);
         } else if (DBHelper.STATUS_READY.equals(o.status)) {
             card.addView(Ui.spacer(this, 10));
             LinearLayout actions = Ui.row(this);
-            TextView collected = actionBtn("Collected & Paid 💰", Ui.GREEN);
+            TextView collected = actionBtn("Mark Collected ✓", Ui.GREEN);
             collected.setLayoutParams(new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            collected.setOnClickListener(v -> {
-                db.updateOrderStatus(o.id, DBHelper.STATUS_COLLECTED);
-                toast("Paid " + Ui.rupees(o.total) + " ✓");
-                refresh();
-            });
+            collected.setOnClickListener(v -> db.updateOrderStatus(o.id,
+                    DBHelper.STATUS_COLLECTED, error -> afterWrite(error == null
+                            ? o.code + " collected ✓ (already paid, test mode)" : null, error)));
             actions.addView(collected);
             TextView noShow = actionBtn("No-show", Ui.PRIMARY);
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             nlp.setMargins(Ui.dp(this, 10), 0, 0, 0);
             noShow.setLayoutParams(nlp);
-            noShow.setOnClickListener(v -> new AlertDialog.Builder(this)
-                    .setTitle("Mark as no-show?")
-                    .setMessage(o.studentName + " gets a strike. " +
-                            "2nd strike blocks ordering 3 days, 3rd blocks 7 days. " +
-                            "Food counts as wastage.")
-                    .setPositiveButton("Mark no-show", (d, w) -> {
-                        db.markNoShow(o.id, o.userId);
-                        refresh();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show());
+            noShow.setOnClickListener(v -> {
+                dialogOpen = true;
+                new AlertDialog.Builder(this)
+                        .setTitle("Mark as no-show?")
+                        .setMessage(o.studentName + " gets a strike. " +
+                                "2nd strike blocks ordering 3 days, 3rd blocks 7 days. " +
+                                "Food counts as wastage.")
+                        .setPositiveButton("Mark no-show", (d, w) -> {
+                            dialogOpen = false;
+                            db.markNoShow(o, error -> afterWrite(error == null
+                                    ? o.studentName + " marked no-show (strike added)" : null, error));
+                        })
+                        .setNegativeButton("Cancel", (d, w) -> dialogOpen = false)
+                        .setOnCancelListener(d -> dialogOpen = false)
+                        .show();
+            });
             actions.addView(noShow);
             card.addView(actions);
         }
@@ -839,6 +948,8 @@ public class AdminActivity extends Activity {
         statusCard.addView(statusRow("💰 Collected & Paid", collected, Color.parseColor("#2563EB")));
         statusCard.addView(statusRow("❌ Cancelled", cancelled, Ui.GREY));
         statusCard.addView(statusRow("🚫 No-show (wastage)", noShow, Ui.PRIMARY));
+        statusCard.addView(statusRow("💳 Paid (test) orders today",
+                db.countPaidTestToday(), Ui.GREEN));
         content.addView(statusCard);
 
         // ---- Leftover stock ----

@@ -14,9 +14,13 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import android.os.Handler;
+import android.os.Looper;
 
 import java.util.Calendar;
 import java.util.HashMap;
@@ -31,11 +35,23 @@ import java.util.Map;
 public class StudentActivity extends Activity {
 
     private DBHelper db;
-    private long userId;
-    private String userName;
+    private String userId;
+    private String userName, userEmail;
+    private final Handler poller = new Handler(Looper.getMainLooper());
+    private boolean polling = false;
+    private boolean dialogOpen = false;
+    private boolean placingOrder = false;
+    // Test-mode checkout state (v5.1)
+    private AlertDialog checkoutDialog;
+    private LinearLayout checkoutBox;
+    private boolean processingPayment = false;
+    private String payMethod = "UPI";
+    private String selectedBank = "SBI";
+    private String savedUpi = "success@oktest";
+    private String savedCardNo = "", savedCardExpiry = "", savedCardCvv = "", savedCardName = "";
     private String session;
     private String search = "";
-    private final Map<Long, Integer> cart = new HashMap<>();
+    private final Map<String, Integer> cart = new HashMap<>();
     private LinearLayout root, menuBox, ordersBox, chipsBox, bannerBox, filterBox;
     private String vegFilter = "All"; // All / Veg / Non-veg
     private TextView cartText;
@@ -45,18 +61,58 @@ public class StudentActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        db = new DBHelper(this);
-        userId = getIntent().getLongExtra("user_id", -1);
+        db = new DBHelper();
+        userId = getIntent().getStringExtra("user_id");
         userName = getIntent().getStringExtra("user_name");
+        userEmail = getIntent().getStringExtra("user_email");
         session = sessionForNow();
         buildUi();
         refresh();
+        loadFromCloud(true);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
+        loadFromCloud(false);
+        startPolling();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        polling = false;
+        poller.removeCallbacksAndMessages(null);
+    }
+
+    /** Refresh menu/stock/orders from Firestore (multi-phone sync). */
+    private void loadFromCloud(boolean first) {
+        db.loadAll(error -> {
+            if (error != null) {
+                if (first || !db.loadedOnce)
+                    toast("Could not load from server: " + error);
+                return; // keep showing last data
+            }
+            // If the manager opened a session, follow it on first load
+            if (first) {
+                String open = db.openSessionNow();
+                if (open != null) session = open;
+            }
+            if (!dialogOpen) refresh();
+        });
+    }
+
+    private void startPolling() {
+        if (polling) return;
+        polling = true;
+        poller.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!polling) return;
+                loadFromCloud(false);
+                poller.postDelayed(this, 5000);
+            }
+        }, 5000);
     }
 
     private String sessionForNow() {
@@ -97,6 +153,7 @@ public class StudentActivity extends Activity {
         logout.setBackground(Ui.rounded(Color.parseColor("#33FFFFFF"), 20, this));
         logout.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         logout.setOnClickListener(v -> {
+            Firebase.clearSession();
             startActivity(new Intent(this, MainActivity.class));
             finish();
         });
@@ -111,7 +168,7 @@ public class StudentActivity extends Activity {
         topRow.addView(settings);
         topRow.addView(logout);
         header.addView(topRow);
-        header.addView(Ui.text(this, "MES Canteen • Pay at counter • No online payment", 13,
+        header.addView(Ui.text(this, "MES Canteen • Pay first (test mode) • No real money", 13,
                 Color.parseColor("#FFE9E9"), false));
         header.addView(Ui.spacer(this, 14));
 
@@ -173,7 +230,7 @@ public class StudentActivity extends Activity {
         cartText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         cartRow.addView(cartText);
         cartButton = new Button(this);
-        cartButton.setText("Place order →");
+        cartButton.setText("Pay →");
         cartButton.setTextColor(Ui.GREEN);
         cartButton.setAllCaps(false);
         cartButton.setBackground(Ui.rounded(Ui.WHITE, 12, this));
@@ -283,7 +340,7 @@ public class StudentActivity extends Activity {
     private void renderMenu() {
         menuBox.removeAllViews();
         // Favourites for this student come first (sorted in DB query)
-        List<DBHelper.MenuItem> items = db.getMenu(session, userId);
+        List<DBHelper.MenuItem> items = db.getMenu(session);
         boolean any = false;
         for (DBHelper.MenuItem item : items) {
             if ("Veg".equals(vegFilter) && !item.isVeg) continue;
@@ -322,7 +379,11 @@ public class StudentActivity extends Activity {
                 item.isFavourite ? Ui.PRIMARY : Ui.GREY, true);
         heart.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 2), 0);
         heart.setOnClickListener(v -> {
-            boolean nowFav = db.toggleFavourite(userId, item.id);
+            boolean nowFav = !item.isFavourite;
+            db.toggleFavourite(item.id, error -> {
+                if (error != null) toast("Could not save favourite: " + error);
+                renderMenu();
+            });
             toast(nowFav ? item.name + " added to favourites ♥"
                     : item.name + " removed from favourites");
             renderMenu();
@@ -331,7 +392,7 @@ public class StudentActivity extends Activity {
         info.addView(nameRow);
         info.addView(Ui.text(this,
                 (item.isVeg ? "🟢 Veg" : "🔴 Non-veg") + "  •  " +
-                        Ui.rupees(item.price) + "  •  pay at counter", 14, Ui.GREY, false));
+                        Ui.rupees(item.price) + "  •  pay online (test)", 14, Ui.GREY, false));
         info.addView(Ui.spacer(this, 6));
 
         if (item.stock <= 0) {
@@ -417,7 +478,10 @@ public class StudentActivity extends Activity {
             return;
         }
         cartBar.setVisibility(View.VISIBLE);
-        cartText.setText(cartCount() + " item(s)  •  " + Ui.rupees(cartTotal()) + "\nPay at counter");
+        cartText.setText(cartCount() + " item(s)  •  " + Ui.rupees(cartTotal()) + "\nPay first (test mode)");
+        if (!placingOrder) cartButton.setText("Pay " + Ui.rupees(cartTotal()) + " →");
+        cartButton.setSingleLine(true);
+        cartButton.setEllipsize(android.text.TextUtils.TruncateAt.END);
         cartText.setTextSize(14);
     }
 
@@ -429,32 +493,421 @@ public class StudentActivity extends Activity {
                     .append("  —  ").append(Ui.rupees(item.price * q)).append("\n");
         }
         sb.append("\nTotal: ").append(Ui.rupees(cartTotal()))
-          .append("\nPay cash/UPI at the counter when you collect.")
+          .append("\nPay first through the test checkout (no real money).")
           .append("\n\nNote: if you don't collect, you get a no-show strike.");
 
+        dialogOpen = true;
         new AlertDialog.Builder(this)
                 .setTitle("Confirm " + session + " order")
                 .setMessage(sb.toString())
-                .setPositiveButton("Place order", (d, w) -> placeOrder())
-                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Pay " + Ui.rupees(cartTotal()), (d, w) -> { dialogOpen = false; showCheckout(); })
+                .setNegativeButton("Cancel", (d, w) -> dialogOpen = false)
+                .setOnCancelListener(d -> dialogOpen = false)
                 .show();
     }
 
-    private void placeOrder() {
-        String result = db.placeOrder(userId, session, cart);
-        if (result.startsWith("ERROR:")) {
-            toast(result.substring(6).trim());
-            return;
+    /** Called ONLY after the mock test payment succeeds (pay-first).
+     *  If order creation then fails, the student is told a test refund
+     *  was initiated instead of being left paid-without-order. */
+    private void placeOrderAfterPayment(String method, String paymentId, double amount) {
+        if (placingOrder) return;
+        placingOrder = true;
+        cartButton.setText("Placing…");
+        db.placeOrder(session, new HashMap<>(cart), method, paymentId, (error, code) -> {
+            placingOrder = false;
+            renderCartBar();
+            dialogOpen = true;
+            if (error != null) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Order could not be placed")
+                        .setMessage(error + "\n\n↩️ Refund initiated (test) "
+                                + Ui.rupees(amount) + " to your " + method
+                                + " (" + paymentId + "). No real money was charged.")
+                        .setPositiveButton("OK", (d, w) -> dialogOpen = false)
+                        .setOnCancelListener(d -> dialogOpen = false)
+                        .show();
+                loadFromCloud(false);
+                return;
+            }
+            cart.clear();
+            renderCartBar();
+            new AlertDialog.Builder(this)
+                    .setTitle("Order placed 🎉")
+                    .setMessage("Paid ✓ (Test) " + Ui.rupees(amount) + " via " + method
+                            + "\nTransaction: " + paymentId
+                            + "\n\nYour pickup code is " + code
+                            + "\nShow this code at the counter when the status becomes Ready. "
+                            + "Nothing to pay at the counter.")
+                    .setPositiveButton("OK", (d, w) -> dialogOpen = false)
+                    .setOnCancelListener(d -> dialogOpen = false)
+                    .show();
+            loadFromCloud(false);
+        });
+    }
+
+    // ---------------- Test-mode payment checkout (v5.1) ----------------
+    // Mock gateway: NO real money, no UPI deep link, no gateway SDK.
+    // Test credentials: UPI success@oktest / failure@oktest,
+    // card 4111 1111 1111 1111 (success), card ending 0002 (declined).
+
+    private void showCheckout() {
+        if (cart.isEmpty()) { toast("Cart is empty"); return; }
+        dialogOpen = true;
+        processingPayment = false;
+        ScrollView scroll = new ScrollView(this);
+        checkoutBox = new LinearLayout(this);
+        checkoutBox.setOrientation(LinearLayout.VERTICAL);
+        checkoutBox.setPadding(Ui.dp(this, 22), Ui.dp(this, 14), Ui.dp(this, 22), Ui.dp(this, 14));
+        scroll.addView(checkoutBox);
+        checkoutDialog = new AlertDialog.Builder(this)
+                .setTitle("💳 Checkout")
+                .setView(scroll)
+                .setOnCancelListener(d -> { if (!processingPayment) dialogOpen = false; })
+                .create();
+        checkoutDialog.setCanceledOnTouchOutside(false);
+        renderCheckoutForm();
+        checkoutDialog.show();
+    }
+
+    private TextView checkoutBtn(String label, int bg, int fg) {
+        TextView b = Ui.text(this, label, 15, fg, true);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setBackground(Ui.rounded(bg, 12, this));
+        b.setPadding(Ui.dp(this, 10), Ui.dp(this, 13), Ui.dp(this, 10), Ui.dp(this, 13));
+        return b;
+    }
+
+    private EditText checkoutInput(String hint, int inputType) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setTextSize(15);
+        e.setInputType(inputType);
+        e.setBackground(Ui.roundedStroke(Ui.LIGHT, Color.parseColor("#E0E0E6"), 12, this));
+        e.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        return e;
+    }
+
+    private void renderCheckoutForm() {
+        checkoutBox.setGravity(Gravity.NO_GRAVITY);
+        checkoutBox.removeAllViews();
+        double amount = cartTotal();
+
+        TextView banner = Ui.text(this, "🧪 TEST MODE — no real money will be charged", 13, Ui.ORANGE, true);
+        banner.setGravity(Gravity.CENTER);
+        banner.setBackground(Ui.rounded(Color.parseColor("#FFF1E0"), 10, this));
+        banner.setPadding(Ui.dp(this, 10), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 9));
+        checkoutBox.addView(banner);
+        checkoutBox.addView(Ui.spacer(this, 12));
+
+        TextView amt = Ui.text(this, Ui.rupees(amount), 30, Ui.DARK, true);
+        amt.setGravity(Gravity.CENTER);
+        checkoutBox.addView(amt);
+        TextView sub = Ui.text(this, "MES Canteen • " + session + " order • " + cartCount() + " item(s)", 13, Ui.GREY, false);
+        sub.setGravity(Gravity.CENTER);
+        checkoutBox.addView(sub);
+        checkoutBox.addView(Ui.spacer(this, 16));
+
+        // Method tabs
+        String[] methods = {"UPI", "Card", "Netbanking"};
+        LinearLayout tabs = Ui.row(this);
+        for (String m : methods) {
+            boolean sel = m.equals(payMethod);
+            TextView tab = Ui.text(this, m, 14, sel ? Ui.WHITE : Ui.DARK, true);
+            tab.setGravity(Gravity.CENTER);
+            tab.setSingleLine(true);
+            tab.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tab.setBackground(sel ? Ui.rounded(Ui.PRIMARY, 12, this)
+                    : Ui.roundedStroke(Ui.WHITE, Color.parseColor("#E0E0E6"), 12, this));
+            tab.setPadding(Ui.dp(this, 6), Ui.dp(this, 11), Ui.dp(this, 6), Ui.dp(this, 11));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
+            tab.setLayoutParams(lp);
+            tab.setOnClickListener(v -> { payMethod = m; renderCheckoutForm(); });
+            tabs.addView(tab);
         }
-        cart.clear();
-        refresh();
-        new AlertDialog.Builder(this)
-                .setTitle("Order placed 🎉")
-                .setMessage("Your pickup code is " + result +
-                        "\n\nShow this code at the counter and pay " +
-                        "when the status becomes Ready.")
-                .setPositiveButton("OK", null)
-                .show();
+        checkoutBox.addView(tabs);
+        checkoutBox.addView(Ui.spacer(this, 16));
+
+        TextView errorView = Ui.text(this, "", 13, Ui.PRIMARY, true);
+        errorView.setVisibility(View.GONE);
+
+        EditText etUpi = null, etCardNo = null, etExpiry = null, etCvv = null, etName = null;
+
+        if ("UPI".equals(payMethod)) {
+            checkoutBox.addView(Ui.text(this, "UPI ID", 14, Ui.DARK, true));
+            checkoutBox.addView(Ui.spacer(this, 6));
+            etUpi = checkoutInput("success@oktest",
+                    android.text.InputType.TYPE_CLASS_TEXT
+                            | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            etUpi.setText(savedUpi);
+            checkoutBox.addView(etUpi);
+            checkoutBox.addView(Ui.spacer(this, 6));
+            checkoutBox.addView(Ui.text(this, "Test IDs: success@oktest (paid) • failure@oktest (failed)", 12, Ui.GREY, false));
+        } else if ("Card".equals(payMethod)) {
+            checkoutBox.addView(Ui.text(this, "Card number", 14, Ui.DARK, true));
+            checkoutBox.addView(Ui.spacer(this, 6));
+            etCardNo = checkoutInput("4111 1111 1111 1111", android.text.InputType.TYPE_CLASS_NUMBER);
+            etCardNo.setText(savedCardNo);
+            addCardFormatter(etCardNo);
+            checkoutBox.addView(etCardNo);
+            checkoutBox.addView(Ui.spacer(this, 10));
+            LinearLayout row = Ui.row(this);
+            etExpiry = checkoutInput("MM/YY", android.text.InputType.TYPE_CLASS_NUMBER);
+            etExpiry.setText(savedCardExpiry);
+            addExpiryFormatter(etExpiry);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            elp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            etExpiry.setLayoutParams(elp);
+            row.addView(etExpiry);
+            etCvv = checkoutInput("CVV", android.text.InputType.TYPE_CLASS_NUMBER
+                    | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            etCvv.setText(savedCardCvv);
+            etCvv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(etCvv);
+            checkoutBox.addView(row);
+            checkoutBox.addView(Ui.spacer(this, 10));
+            etName = checkoutInput("Name on card", android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            etName.setText(savedCardName);
+            checkoutBox.addView(etName);
+            checkoutBox.addView(Ui.spacer(this, 6));
+            checkoutBox.addView(Ui.text(this, "Test card: 4111 1111 1111 1111, any future expiry/CVV. Card ending 0002 is declined.", 12, Ui.GREY, false));
+        } else {
+            checkoutBox.addView(Ui.text(this, "Select your bank", 14, Ui.DARK, true));
+            checkoutBox.addView(Ui.spacer(this, 8));
+            String[] banks = {"SBI", "HDFC Bank", "ICICI Bank", "Axis Bank", "Federal Bank"};
+            for (String bank : banks) {
+                boolean sel = bank.equals(selectedBank);
+                TextView rowView = Ui.text(this, (sel ? "◉  " : "○  ") + bank, 15,
+                        sel ? Ui.PRIMARY : Ui.DARK, sel);
+                rowView.setSingleLine(true);
+                rowView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                rowView.setBackground(sel ? Ui.rounded(Color.parseColor("#FDE8E8"), 12, this)
+                        : Ui.roundedStroke(Ui.WHITE, Color.parseColor("#E0E0E6"), 12, this));
+                rowView.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.setMargins(0, 0, 0, Ui.dp(this, 8));
+                rowView.setLayoutParams(lp);
+                rowView.setOnClickListener(v -> { selectedBank = bank; renderCheckoutForm(); });
+                checkoutBox.addView(rowView);
+            }
+        }
+
+        checkoutBox.addView(Ui.spacer(this, 8));
+        checkoutBox.addView(errorView);
+        checkoutBox.addView(Ui.spacer(this, 8));
+
+        final EditText fUpi = etUpi, fCardNo = etCardNo, fExpiry = etExpiry, fCvv = etCvv, fName = etName;
+        TextView payBtn = checkoutBtn("Pay " + Ui.rupees(amount) + " (Test)", Ui.GREEN, Ui.WHITE);
+        payBtn.setOnClickListener(v -> {
+            String error = validateAndSave(fUpi, fCardNo, fExpiry, fCvv, fName);
+            if (error != null) {
+                errorView.setText("⚠️ " + error);
+                errorView.setVisibility(View.VISIBLE);
+                return;
+            }
+            processTestPayment(amount);
+        });
+        checkoutBox.addView(payBtn);
+        checkoutBox.addView(Ui.spacer(this, 10));
+        TextView cancelBtn = checkoutBtn("Cancel payment", Color.parseColor("#EEEEF2"), Ui.GREY);
+        cancelBtn.setOnClickListener(v -> {
+            dialogOpen = false;
+            checkoutDialog.dismiss();
+            toast("Payment cancelled — cart kept, no order placed");
+        });
+        checkoutBox.addView(cancelBtn);
+    }
+
+    /** Validate the chosen method; returns error text or null if OK.
+     *  Also saves typed values so switching tabs / retry keeps them. */
+    private String validateAndSave(EditText etUpi, EditText etCardNo,
+                                   EditText etExpiry, EditText etCvv, EditText etName) {
+        if ("UPI".equals(payMethod)) {
+            savedUpi = etUpi.getText().toString().trim();
+            if (!savedUpi.contains("@") || savedUpi.startsWith("@") || savedUpi.endsWith("@"))
+                return "Enter a valid UPI ID, e.g. success@oktest";
+            return null;
+        }
+        if ("Card".equals(payMethod)) {
+            savedCardNo = etCardNo.getText().toString().trim();
+            savedCardExpiry = etExpiry.getText().toString().trim();
+            savedCardCvv = etCvv.getText().toString().trim();
+            savedCardName = etName.getText().toString().trim();
+            String digits = savedCardNo.replaceAll("[^0-9]", "");
+            if (digits.length() != 16) return "Enter the 16-digit test card number";
+            String[] parts = savedCardExpiry.split("/");
+            if (parts.length != 2) return "Enter expiry as MM/YY";
+            try {
+                int mm = Integer.parseInt(parts[0]);
+                int yy = 2000 + Integer.parseInt(parts[1]);
+                if (mm < 1 || mm > 12) return "Expiry month must be 01-12";
+                Calendar cal = Calendar.getInstance();
+                int curY = cal.get(Calendar.YEAR), curM = cal.get(Calendar.MONTH) + 1;
+                if (yy < curY || (yy == curY && mm < curM)) return "Card is expired";
+            } catch (NumberFormatException e) {
+                return "Enter expiry as MM/YY";
+            }
+            if (savedCardCvv.length() != 3) return "Enter the 3-digit CVV";
+            if (savedCardName.isEmpty()) return "Enter the name on card";
+            return null;
+        }
+        return null; // Netbanking: a bank is always selected
+    }
+
+    private boolean testPaymentShouldSucceed() {
+        if ("UPI".equals(payMethod))
+            return !"failure@oktest".equalsIgnoreCase(savedUpi);
+        if ("Card".equals(payMethod)) {
+            String digits = savedCardNo.replaceAll("[^0-9]", "");
+            return !digits.endsWith("0002");
+        }
+        return true; // Netbanking test always succeeds
+    }
+
+    private String newPaymentId() {
+        String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        java.util.Random r = new java.util.Random();
+        StringBuilder sb = new StringBuilder("pay_test_");
+        for (int i = 0; i < 10; i++) sb.append(chars.charAt(r.nextInt(chars.length())));
+        return sb.toString();
+    }
+
+    private void processTestPayment(double amount) {
+        processingPayment = true;
+        checkoutDialog.setCancelable(false); // back press blocked while processing
+        checkoutBox.removeAllViews();
+        checkoutBox.setGravity(Gravity.CENTER);
+        ProgressBar spinner = new ProgressBar(this);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.gravity = Gravity.CENTER_HORIZONTAL;
+        spinner.setLayoutParams(slp);
+        checkoutBox.addView(spinner);
+        checkoutBox.addView(Ui.spacer(this, 16));
+        TextView msg = Ui.text(this, "Processing payment…", 17, Ui.DARK, true);
+        msg.setGravity(Gravity.CENTER);
+        checkoutBox.addView(msg);
+        TextView sub = Ui.text(this, "Contacting test bank • Do not press back", 13, Ui.GREY, false);
+        sub.setGravity(Gravity.CENTER);
+        checkoutBox.addView(sub);
+        checkoutBox.addView(Ui.spacer(this, 20));
+
+        boolean success = testPaymentShouldSucceed();
+        String method = "Netbanking".equals(payMethod)
+                ? "Netbanking (" + selectedBank + ")" : payMethod;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            processingPayment = false;
+            if (success) showPaymentSuccess(amount, method, newPaymentId());
+            else showPaymentFailure(amount, method);
+        }, 1800);
+    }
+
+    private void showPaymentSuccess(double amount, String method, String paymentId) {
+        checkoutDialog.setCancelable(false); // paid: must continue to place order
+        checkoutBox.removeAllViews();
+        checkoutBox.setGravity(Gravity.CENTER);
+        TextView check = Ui.text(this, "✅", 52, Ui.GREEN, true);
+        check.setGravity(Gravity.CENTER);
+        checkoutBox.addView(check);
+        TextView title = Ui.text(this, "Payment successful", 20, Ui.GREEN, true);
+        title.setGravity(Gravity.CENTER);
+        checkoutBox.addView(title);
+        checkoutBox.addView(Ui.spacer(this, 8));
+        TextView detail = Ui.text(this, Ui.rupees(amount) + " via " + method
+                + "\nTransaction: " + paymentId + "\n(Test mode — no real money charged)",
+                14, Ui.GREY, false);
+        detail.setGravity(Gravity.CENTER);
+        checkoutBox.addView(detail);
+        checkoutBox.addView(Ui.spacer(this, 18));
+        TextView cont = checkoutBtn("Continue →", Ui.GREEN, Ui.WHITE);
+        cont.setOnClickListener(v -> {
+            dialogOpen = false;
+            checkoutDialog.dismiss();
+            // Order is created ONLY now, after payment success.
+            placeOrderAfterPayment(method, paymentId, amount);
+        });
+        checkoutBox.addView(cont);
+    }
+
+    private void showPaymentFailure(double amount, String method) {
+        checkoutDialog.setCancelable(true);
+        checkoutBox.removeAllViews();
+        checkoutBox.setGravity(Gravity.CENTER);
+        TextView cross = Ui.text(this, "❌", 52, Ui.PRIMARY, true);
+        cross.setGravity(Gravity.CENTER);
+        checkoutBox.addView(cross);
+        TextView title = Ui.text(this, "Payment failed", 20, Ui.PRIMARY, true);
+        title.setGravity(Gravity.CENTER);
+        checkoutBox.addView(title);
+        checkoutBox.addView(Ui.spacer(this, 8));
+        String reason = "UPI".equals(payMethod)
+                ? "The test UPI ID declined the payment."
+                : "The test card was declined by the bank.";
+        TextView detail = Ui.text(this, reason + "\n" + Ui.rupees(amount) + " via " + method
+                + " was not charged. Your cart is safe, no order was placed.",
+                14, Ui.GREY, false);
+        detail.setGravity(Gravity.CENTER);
+        checkoutBox.addView(detail);
+        checkoutBox.addView(Ui.spacer(this, 18));
+        TextView retry = checkoutBtn("Try again", Ui.PRIMARY, Ui.WHITE);
+        retry.setOnClickListener(v -> {
+            checkoutBox.setGravity(Gravity.NO_GRAVITY);
+            renderCheckoutForm();
+        });
+        checkoutBox.addView(retry);
+        checkoutBox.addView(Ui.spacer(this, 10));
+        TextView cancel = checkoutBtn("Cancel", Color.parseColor("#EEEEF2"), Ui.GREY);
+        cancel.setOnClickListener(v -> {
+            dialogOpen = false;
+            checkoutDialog.dismiss();
+        });
+        checkoutBox.addView(cancel);
+    }
+
+    private void addCardFormatter(EditText e) {
+        e.addTextChangedListener(new TextWatcher() {
+            private boolean formatting = false;
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                if (formatting) return;
+                String digits = s.toString().replaceAll("[^0-9]", "");
+                if (digits.length() > 16) digits = digits.substring(0, 16);
+                StringBuilder out = new StringBuilder();
+                for (int i = 0; i < digits.length(); i++) {
+                    if (i > 0 && i % 4 == 0) out.append(' ');
+                    out.append(digits.charAt(i));
+                }
+                formatting = true;
+                e.setText(out.toString());
+                e.setSelection(out.length());
+                formatting = false;
+            }
+        });
+    }
+
+    private void addExpiryFormatter(EditText e) {
+        e.addTextChangedListener(new TextWatcher() {
+            private boolean formatting = false;
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                if (formatting) return;
+                String digits = s.toString().replaceAll("[^0-9]", "");
+                if (digits.length() > 4) digits = digits.substring(0, 4);
+                String out = digits.length() > 2
+                        ? digits.substring(0, 2) + "/" + digits.substring(2) : digits;
+                formatting = true;
+                e.setText(out);
+                e.setSelection(out.length());
+                formatting = false;
+            }
+        });
     }
 
     private void renderOrders() {
@@ -478,10 +931,31 @@ public class StudentActivity extends Activity {
             card.addView(Ui.spacer(this, 4));
             card.addView(Ui.text(this, o.itemsText, 14, Ui.GREY, false));
             card.addView(Ui.text(this, o.session + " • " + o.createdAt + " • " + Ui.rupees(o.total), 13, Ui.GREY, false));
+            if (o.paymentStatus != null && !o.paymentStatus.isEmpty()) {
+                String payLine;
+                int payColor;
+                if ("Refunded (Test)".equals(o.paymentStatus)) {
+                    payLine = "↩️ Refund initiated (test) " + Ui.rupees(o.total)
+                            + (o.paymentId.isEmpty() ? "" : " • " + o.paymentId);
+                    payColor = Ui.ORANGE;
+                } else if (DBHelper.STATUS_NOSHOW.equals(o.status)) {
+                    payLine = "Paid ✓ (Test) via " + o.paymentMethod
+                            + " • No refund (no-show)";
+                    payColor = Ui.PRIMARY;
+                } else {
+                    payLine = "Paid ✓ (Test) via " + o.paymentMethod
+                            + (o.paymentId.isEmpty() ? "" : " • " + o.paymentId);
+                    payColor = Ui.GREEN;
+                }
+                TextView pay = Ui.text(this, payLine, 12, payColor, true);
+                pay.setSingleLine(true);
+                pay.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                card.addView(pay);
+            }
             card.addView(Ui.spacer(this, 10));
             card.addView(timeline(o.status));
             if (DBHelper.STATUS_PENDING.equals(o.status)) {
-                int ahead = db.queueAhead(o.id);
+                int ahead = db.queueAhead(o);
                 TextView queue = Ui.text(this, ahead == 0
                         ? "👥 You're next in the queue 🎉"
                         : "👥 " + ahead + " order(s) ahead of yours", 13, Ui.ORANGE, true);
@@ -506,16 +980,23 @@ public class StudentActivity extends Activity {
                 cancel.setGravity(Gravity.CENTER);
                 cancel.setBackground(Ui.roundedStroke(Color.parseColor("#FDE8E8"), Ui.PRIMARY, 10, this));
                 cancel.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-                cancel.setOnClickListener(v -> new AlertDialog.Builder(this)
-                        .setTitle("Cancel this order?")
-                        .setMessage("The quantity will return to stock.")
-                        .setPositiveButton("Yes, cancel", (d, w) -> {
-                            db.cancelOrder(o.id);
-                            refresh();
-                            toast("Order cancelled");
-                        })
-                        .setNegativeButton("No", null)
-                        .show());
+                cancel.setOnClickListener(v -> {
+                    dialogOpen = true;
+                    new AlertDialog.Builder(this)
+                            .setTitle("Cancel this order?")
+                            .setMessage("The quantity will return to stock and " + Ui.rupees(o.total) + " will be refunded (test mode).")
+                            .setPositiveButton("Yes, cancel", (d, w) -> {
+                                dialogOpen = false;
+                                db.cancelOrder(o, error -> {
+                                    toast(error == null ? "Order cancelled • Refund initiated (test) " + Ui.rupees(o.total)
+                                            : "Could not cancel: " + error);
+                                    loadFromCloud(false);
+                                });
+                            })
+                            .setNegativeButton("No", (d, w) -> dialogOpen = false)
+                            .setOnCancelListener(d -> dialogOpen = false)
+                            .show();
+                });
                 card.addView(cancel);
             }
             ordersBox.addView(card);
@@ -590,7 +1071,7 @@ public class StudentActivity extends Activity {
         if (!o.session.equals(session) && !cart.isEmpty()) cart.clear();
         StringBuilder added = new StringBuilder();
         StringBuilder skipped = new StringBuilder();
-        for (DBHelper.OrderItem oi : db.getOrderItems(o.id)) {
+        for (DBHelper.OrderItem oi : o.items) {
             DBHelper.MenuItem item = db.getMenuItem(oi.itemId);
             if (item == null || !o.session.equals(item.session)) {
                 skipped.append(oi.name).append(" (no longer on menu), ");
@@ -617,7 +1098,7 @@ public class StudentActivity extends Activity {
         } else {
             toast("Added to cart: " + trimList(added) +
                     (skipped.length() > 0 ? "\nSkipped: " + trimList(skipped) : "") +
-                    "\nTap Place order when ready.");
+                    "\nTap Pay when ready.");
         }
     }
 
@@ -628,7 +1109,7 @@ public class StudentActivity extends Activity {
 
     /** Settings: profile, strike status, change password, rules, about. */
     private void showSettings() {
-        DBHelper.User user = db.getUser(userId);
+        DBHelper.User user = db.me;
         ScrollView scroll = new ScrollView(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -637,7 +1118,7 @@ public class StudentActivity extends Activity {
 
         // Profile
         box.addView(Ui.text(this, "👤  " + (user == null ? userName : user.name), 18, Ui.DARK, true));
-        box.addView(Ui.text(this, user == null ? "" : user.email, 14, Ui.GREY, false));
+        box.addView(Ui.text(this, user == null ? (userEmail == null ? "" : userEmail) : user.email, 14, Ui.GREY, false));
         box.addView(Ui.spacer(this, 14));
 
         // Strike status
@@ -667,7 +1148,7 @@ public class StudentActivity extends Activity {
         box.addView(Ui.text(this, "Change password", 16, Ui.DARK, true));
         box.addView(Ui.spacer(this, 8));
         EditText etOld = settingsInput("Current password");
-        EditText etNew = settingsInput("New password (min 4 characters)");
+        EditText etNew = settingsInput("New password (min 6 characters)");
         box.addView(etOld);
         box.addView(Ui.spacer(this, 10));
         box.addView(etNew);
@@ -685,11 +1166,11 @@ public class StudentActivity extends Activity {
         box.addView(Ui.text(this, "How ordering works", 16, Ui.DARK, true));
         box.addView(Ui.spacer(this, 6));
         TextView rules = Ui.text(this,
-                "1. Order from the current session menu.\n" +
-                "2. You get a pickup code, e.g. A-903.\n" +
-                "3. When status is Ready, show the code at the counter and pay there. No online payment.\n" +
+                "1. Order from the current session menu and pay first through the test checkout (TEST MODE - no real money).\n" +
+                "2. After payment succeeds you get a pickup code, e.g. A-903.\n" +
+                "3. When status is Ready, show the code at the counter. Nothing to pay there.\n" +
                 "4. One active order at a time, max 2 of any item.\n" +
-                "5. You can cancel free while Pending. After Ready, not collecting = no-show strike.",
+                "5. Cancel while Pending = full refund (test). After Ready, not collecting = no-show strike and no refund.",
                 14, Ui.GREY, false);
         rules.setLineSpacing(0, 1.3f);
         box.addView(rules);
@@ -701,28 +1182,45 @@ public class StudentActivity extends Activity {
         box.addView(Ui.text(this,
                 "MES Canteen Food Ordering System\n" +
                 "Mini Project-2 (BCPCP606), MES College of Engineering Kuttippuram\n" +
-                "Version 4.0",
+                "Version 5.1 (Firebase + test payment)",
                 13, Ui.GREY, false));
 
+        dialogOpen = true;
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("⚙️ Settings")
                 .setView(scroll)
-                .setPositiveButton("Close", null)
+                .setPositiveButton("Close", (d, w) -> dialogOpen = false)
+                .setOnCancelListener(d -> dialogOpen = false)
                 .create();
 
         btnChange.setOnClickListener(v -> {
             String oldPw = etOld.getText().toString().trim();
             String newPw = etNew.getText().toString().trim();
-            if (oldPw.isEmpty() || newPw.length() < 4) {
-                toast("Enter current password and a new password of 4+ characters");
+            if (oldPw.isEmpty() || newPw.length() < 6) {
+                toast("Enter current password and a new password of 6+ characters");
                 return;
             }
-            if (db.changePassword(userId, oldPw, newPw)) {
-                toast("Password updated ✓");
-                dialog.dismiss();
-            } else {
-                toast("Current password is wrong");
-            }
+            btnChange.setEnabled(false);
+            btnChange.setText("Updating…");
+            new Thread(() -> {
+                String error = null;
+                try {
+                    String token = Firebase.verifyPassword(userEmail, oldPw);
+                    Firebase.updatePassword(token, newPw);
+                } catch (Exception e) { error = DBHelper.message(e); }
+                final String err = error;
+                runOnUiThread(() -> {
+                    btnChange.setEnabled(true);
+                    btnChange.setText("Update password");
+                    if (err == null) {
+                        toast("Password updated ✓");
+                        dialogOpen = false;
+                        dialog.dismiss();
+                    } else {
+                        toast(err.contains("Invalid") ? "Current password is wrong" : err);
+                    }
+                });
+            }).start();
         });
 
         dialog.show();
