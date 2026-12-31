@@ -53,6 +53,8 @@ public class StudentActivity extends Activity {
     private String search = "";
     private final Map<String, Integer> cart = new HashMap<>();
     private LinearLayout root, menuBox, ordersBox, chipsBox, bannerBox, filterBox;
+    private LinearLayout menuTabBox, ordersTabBox, bottomNavBox;
+    private String activeTab = "Menu";
     private String vegFilter = "All"; // All / Veg / Non-veg
     private TextView cartText;
     private Button cartButton;
@@ -86,9 +88,20 @@ public class StudentActivity extends Activity {
         poller.removeCallbacksAndMessages(null);
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        polling = false;
+        poller.removeCallbacksAndMessages(null);
+        if (checkoutDialog != null && checkoutDialog.isShowing()) {
+            checkoutDialog.dismiss();
+        }
+    }
+
     /** Refresh menu/stock/orders from Firestore (multi-phone sync). */
     private void loadFromCloud(boolean first) {
         db.loadAll(error -> {
+            if (isFinishing() || isDestroyed()) return;
             if (error != null) {
                 if (first || !db.loadedOnce)
                     toast("Could not load from server: " + error);
@@ -134,122 +147,217 @@ public class StudentActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(0, 0, 0, Ui.dp(this, 96));
+        root.setPadding(0, 0, 0, Ui.dp(this, 152));
         scroll.addView(root);
         outer.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // ---- Header (gradient, like food apps) ----
+        // ---- Header (Midnight-Teal curved dining header) ----
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(Ui.headerGradient());
-        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 28), Ui.dp(this, 20), Ui.dp(this, 20));
+        android.graphics.drawable.GradientDrawable hBg = Ui.headerGradient();
+        float r = Ui.dp(this, 28);
+        hBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        header.setBackground(hBg);
+        header.setElevation(Ui.dp(this, 4));
+        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 20), Ui.dp(this, 20));
 
         LinearLayout topRow = Ui.row(this);
-        TextView hi = Ui.text(this, "Hi, " + (userName == null ? "Student" : userName) + " 👋", 20, Ui.WHITE, true);
-        hi.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        topRow.addView(hi);
-        TextView logout = Ui.text(this, "Logout", 13, Ui.WHITE, true);
-        logout.setBackground(Ui.rounded(Color.parseColor("#33FFFFFF"), 20, this));
-        logout.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        String displayName = (userName == null || userName.trim().isEmpty()) ? "Student" : userName.trim();
+        String initial = displayName.substring(0, 1).toUpperCase(java.util.Locale.US);
+
+        LinearLayout profileBtn = Ui.row(this);
+        profileBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        profileBtn.setPadding(0, Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2));
+
+        TextView avatar = Ui.text(this, initial, 17, Ui.WHITE, true);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(Ui.rounded(Ui.PRIMARY, 20, this));
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+        avLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        avatar.setLayoutParams(avLp);
+        profileBtn.addView(avatar);
+
+        LinearLayout greetCol = new LinearLayout(this);
+        greetCol.setOrientation(LinearLayout.VERTICAL);
+        greetCol.addView(Ui.text(this, "Hi, " + displayName + "  ▾", 18, Ui.WHITE, true));
+        greetCol.addView(Ui.text(this, "MES Canteen • Test Mode", 11, Color.parseColor("#99F6E4"), false));
+        profileBtn.addView(greetCol);
+
+        profileBtn.setOnClickListener(v -> {
+            android.widget.PopupMenu menu = new android.widget.PopupMenu(this, profileBtn);
+            menu.getMenu().add(0, 1, 0, "👤  Profile & Settings");
+            menu.getMenu().add(0, 2, 1, "🧾  My Orders");
+            menu.getMenu().add(0, 3, 2, "🚪  Logout");
+            menu.setOnMenuItemClickListener(mi -> {
+                if (mi.getItemId() == 1) {
+                    showSettings();
+                    return true;
+                } else if (mi.getItemId() == 2) {
+                    activeTab = "Orders";
+                    refresh();
+                    return true;
+                } else if (mi.getItemId() == 3) {
+                    Firebase.clearSession();
+                    startActivity(new Intent(this, MainActivity.class));
+                    finish();
+                    return true;
+                }
+                return false;
+            });
+            menu.show();
+        });
+        topRow.addView(profileBtn);
+
+        TextView logout = Ui.text(this, "Logout", 12, Ui.WHITE, true);
+        logout.setBackground(Ui.rounded(Color.parseColor("#26FFFFFF"), 20, this));
+        logout.setPadding(Ui.dp(this, 13), Ui.dp(this, 7), Ui.dp(this, 13), Ui.dp(this, 7));
         logout.setOnClickListener(v -> {
             Firebase.clearSession();
             startActivity(new Intent(this, MainActivity.class));
             finish();
         });
-        TextView settings = Ui.text(this, "⚙️", 16, Ui.WHITE, true);
-        settings.setBackground(Ui.rounded(Color.parseColor("#33FFFFFF"), 20, this));
-        settings.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        LinearLayout.LayoutParams setLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        setLp.setMargins(0, 0, Ui.dp(this, 10), 0);
-        settings.setLayoutParams(setLp);
-        settings.setOnClickListener(v -> showSettings());
-        topRow.addView(settings);
         topRow.addView(logout);
         header.addView(topRow);
-        header.addView(Ui.text(this, "MES Canteen • Pay first (test mode) • No real money", 13,
-                Color.parseColor("#FFE9E9"), false));
         header.addView(Ui.spacer(this, 14));
 
         EditText searchBox = new EditText(this);
-        searchBox.setHint("Search biriyani, dosa, samosa…");
+        searchBox.setHint("🔍  Search biriyani, dosa, samosa…");
         searchBox.setSingleLine(true);
-        searchBox.setTextSize(15);
-        searchBox.setBackground(Ui.rounded(Ui.WHITE, 12, this));
+        searchBox.setTextSize(14);
+        searchBox.setTextColor(Ui.DARK);
+        searchBox.setHintTextColor(Color.parseColor("#94A3B8"));
+        searchBox.setBackground(Ui.rounded(Ui.WHITE, 16, this));
+        searchBox.setElevation(Ui.dp(this, 3));
         searchBox.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
         searchBox.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             public void onTextChanged(CharSequence s, int a, int b, int c) {
                 search = s.toString().trim().toLowerCase();
-                renderMenu();
+                if (!search.isEmpty() && !"Menu".equals(activeTab)) {
+                    activeTab = "Menu";
+                    refresh();
+                } else {
+                    renderMenu();
+                }
             }
             public void afterTextChanged(Editable s) {}
         });
         header.addView(searchBox);
         root.addView(header);
 
-        // ---- Session chips ----
+        // ---- Menu Tab Container ----
+        menuTabBox = new LinearLayout(this);
+        menuTabBox.setOrientation(LinearLayout.VERTICAL);
+
         chipsBox = Ui.row(this);
-        chipsBox.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 4));
-        root.addView(chipsBox);
+        chipsBox.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 4));
+        menuTabBox.addView(chipsBox);
 
         filterBox = Ui.row(this);
         filterBox.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 2));
-        root.addView(filterBox);
+        menuTabBox.addView(filterBox);
 
         bannerBox = new LinearLayout(this);
         bannerBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(bannerBox);
+        menuTabBox.addView(bannerBox);
 
         menuBox = new LinearLayout(this);
         menuBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(menuBox);
+        menuTabBox.addView(menuBox);
+        root.addView(menuTabBox);
 
-        TextView ordersTitle = Ui.text(this, "My orders", 18, Ui.DARK, true);
-        ordersTitle.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 2));
-        root.addView(ordersTitle);
+        // ---- Orders Tab Container ----
+        ordersTabBox = new LinearLayout(this);
+        ordersTabBox.setOrientation(LinearLayout.VERTICAL);
+        TextView ordersTitle = Ui.text(this, "Your Orders & Pickup Codes", 18, Ui.DARK, true);
+        ordersTitle.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 6));
+        ordersTabBox.addView(ordersTitle);
 
         ordersBox = new LinearLayout(this);
         ordersBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(ordersBox);
+        ordersTabBox.addView(ordersBox);
+        root.addView(ordersTabBox);
 
-        // ---- Sticky cart bar ----
+        // ---- Sticky cart bar (sits above bottom nav) ----
         cartBar = new FrameLayout(this);
-        cartBar.setBackground(Ui.rounded(Ui.GREEN, 16, this));
-        cartBar.setElevation(Ui.dp(this, 8));
+        cartBar.setBackground(Ui.rounded(Ui.DARK, 18, this));
+        cartBar.setElevation(Ui.dp(this, 10));
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 64));
         clp.gravity = Gravity.BOTTOM;
-        clp.setMargins(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 16));
+        clp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 14), Ui.dp(this, 74));
         cartBar.setLayoutParams(clp);
 
         LinearLayout cartRow = Ui.row(this);
-        cartRow.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 10), 0);
-        cartText = Ui.text(this, "", 15, Ui.WHITE, true);
+        cartRow.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 12), 0);
+        cartText = Ui.text(this, "", 14, Ui.WHITE, true);
         cartText.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         cartRow.addView(cartText);
         cartButton = new Button(this);
         cartButton.setText("Pay →");
-        cartButton.setTextColor(Ui.GREEN);
+        cartButton.setTextColor(Ui.WHITE);
         cartButton.setAllCaps(false);
-        cartButton.setBackground(Ui.rounded(Ui.WHITE, 12, this));
+        cartButton.setBackground(Ui.rounded(Ui.PRIMARY, 12, this));
         cartButton.setOnClickListener(v -> confirmOrder());
         cartRow.addView(cartButton);
         cartBar.addView(cartRow);
         cartBar.setVisibility(View.GONE);
         outer.addView(cartBar);
 
+        // ---- Bottom Navigation Bar ----
+        bottomNavBox = Ui.row(this);
+        bottomNavBox.setBackgroundColor(Ui.WHITE);
+        bottomNavBox.setElevation(Ui.dp(this, 12));
+        bottomNavBox.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 62));
+        nlp.gravity = Gravity.BOTTOM;
+        outer.addView(bottomNavBox, nlp);
+
         setContentView(outer);
     }
 
     private void refresh() {
+        boolean isMenu = "Menu".equals(activeTab);
+        menuTabBox.setVisibility(isMenu ? View.VISIBLE : View.GONE);
+        ordersTabBox.setVisibility(isMenu ? View.GONE : View.VISIBLE);
+        renderBottomNav();
         renderBanner();
         renderChips();
         renderFilters();
         renderMenu();
         renderOrders();
         renderCartBar();
+    }
+
+    private void renderBottomNav() {
+        bottomNavBox.removeAllViews();
+        int activeOrders = 0;
+        for (DBHelper.Order o : db.getOrdersForUser(userId)) {
+            if (DBHelper.STATUS_PENDING.equals(o.status) || DBHelper.STATUS_READY.equals(o.status))
+                activeOrders++;
+        }
+        String[] labels = {"🍽️  Menu", activeOrders > 0 ? "🧾  Orders (" + activeOrders + ")" : "🧾  Orders"};
+        String[] keys = {"Menu", "Orders"};
+        for (int i = 0; i < 2; i++) {
+            final String key = keys[i];
+            boolean sel = key.equals(activeTab);
+            TextView tabBtn = Ui.text(this, labels[i], 14, sel ? Ui.PRIMARY : Ui.GREY, sel);
+            tabBtn.setGravity(Gravity.CENTER);
+            tabBtn.setBackground(sel ? Ui.rounded(Color.parseColor("#F0FDFA"), 14, this) : null);
+            tabBtn.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            lp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+            tabBtn.setLayoutParams(lp);
+            tabBtn.setOnClickListener(v -> {
+                if (!key.equals(activeTab)) {
+                    activeTab = key;
+                    refresh();
+                }
+            });
+            bottomNavBox.addView(tabBtn);
+        }
     }
 
     private void renderBanner() {
@@ -266,17 +374,17 @@ public class StudentActivity extends Activity {
             color = Ui.GREEN;
         } else if ("closed".equals(override)) {
             msg = "🔴 Ordering is closed by the manager right now";
-            color = Ui.PRIMARY;
+            color = Color.parseColor("#E11D48");
         } else {
             msg = "🔴 " + session + " is closed (" + DBHelper.sessionTimingText(session) +
                     ") • " + db.nextSessionText();
-            color = Ui.PRIMARY;
+            color = Color.parseColor("#E11D48");
         }
-        TextView banner = Ui.text(this, msg, 13, color, true);
+        TextView banner = Ui.text(this, msg, 12, color, true);
         banner.setGravity(Gravity.CENTER);
-        banner.setBackground(Ui.rounded(Color.argb(28, Color.red(color),
+        banner.setBackground(Ui.rounded(Color.argb(24, Color.red(color),
                 Color.green(color), Color.blue(color)), 12, this));
-        banner.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        banner.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 2));
@@ -290,24 +398,38 @@ public class StudentActivity extends Activity {
         for (int i = 0; i < DBHelper.SESSIONS.length; i++) {
             final String s = DBHelper.SESSIONS[i];
             boolean selected = s.equals(session);
-            TextView chip = Ui.text(this, icons[i], 13, selected ? Ui.WHITE : Ui.DARK, true);
-            chip.setSingleLine(true);
-            chip.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            chip.setBackground(selected ? Ui.rounded(Ui.PRIMARY, 24, this)
-                    : Ui.roundedStroke(Ui.WHITE, Color.parseColor("#E0E0E6"), 24, this));
-            chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setBackground(selected
+                    ? Ui.roundedStroke(Color.parseColor("#F0FDFA"), Ui.PRIMARY, 16, this)
+                    : Ui.roundedStroke(Ui.WHITE, Color.parseColor("#E2E8F0"), 16, this));
+            tile.setElevation(selected ? Ui.dp(this, 3) : 0);
+            tile.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, 0, Ui.dp(this, 10), 0);
-            chip.setLayoutParams(lp);
-            chip.setOnClickListener(v -> {
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (i < DBHelper.SESSIONS.length - 1) lp.setMargins(0, 0, Ui.dp(this, 8), 0);
+            tile.setLayoutParams(lp);
+
+            TextView title = Ui.text(this, icons[i], 12, selected ? Ui.PRIMARY : Ui.DARK, true);
+            title.setSingleLine(true);
+            title.setGravity(Gravity.CENTER);
+            tile.addView(title);
+
+            TextView sub = Ui.text(this, DBHelper.sessionTimingText(s), 10,
+                    selected ? Ui.PRIMARY : Ui.GREY, false);
+            sub.setSingleLine(true);
+            sub.setGravity(Gravity.CENTER);
+            tile.addView(sub);
+
+            tile.setOnClickListener(v -> {
                 if (!s.equals(session)) {
                     session = s;
                     cart.clear();
                     refresh();
                 }
             });
-            chipsBox.addView(chip);
+            chipsBox.addView(tile);
         }
     }
 
@@ -360,24 +482,63 @@ public class StudentActivity extends Activity {
     private View menuCard(DBHelper.MenuItem item) {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.TOP);
 
-        row.addView(Ui.foodImage(this, item, 104, 104));
-
+        // ---- Left: Veg badge, Name, Price, Stock pill ----
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        ilp.setMargins(Ui.dp(this, 14), 0, 0, 0);
+        ilp.setMargins(0, 0, Ui.dp(this, 14), 0);
         info.setLayoutParams(ilp);
 
-        LinearLayout nameRow = Ui.row(this);
-        TextView nameView = Ui.text(this, item.name, 16, Ui.DARK, true);
-        nameView.setLayoutParams(new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        nameRow.addView(nameView);
-        TextView heart = Ui.text(this, item.isFavourite ? "♥" : "♡", 22,
+        TextView vegTag = Ui.text(this, item.isVeg ? "🟢 VEG" : "🔴 NON-VEG", 11,
+                item.isVeg ? Ui.GREEN : Color.parseColor("#DC2626"), true);
+        info.addView(vegTag);
+        info.addView(Ui.spacer(this, 3));
+
+        TextView nameView = Ui.text(this, item.name, 17, Ui.DARK, true);
+        info.addView(nameView);
+        info.addView(Ui.spacer(this, 4));
+
+        TextView priceView = Ui.text(this, Ui.rupees(item.price), 16, Ui.DARK, true);
+        info.addView(priceView);
+        info.addView(Ui.spacer(this, 8));
+
+        if (item.stock <= 0) {
+            info.addView(Ui.pill(this, "SOLD OUT", Color.parseColor("#FEE2E2"), Color.parseColor("#DC2626")));
+        } else if (item.stock <= 5) {
+            info.addView(Ui.pill(this, "🔥 Only " + item.stock + " left!", Color.parseColor("#FEE2E2"), Color.parseColor("#DC2626")));
+        } else if (item.stock <= 10) {
+            info.addView(Ui.pill(this, "Only " + item.stock + " left!", Color.parseColor("#FEF3C7"), Color.parseColor("#D97706")));
+        } else {
+            info.addView(Ui.pill(this, item.stock + " portions left", Color.parseColor("#DCFCE7"), Ui.GREEN));
+        }
+        info.addView(Ui.spacer(this, 6));
+        info.addView(Ui.text(this, "Pay online (test)", 11, Ui.GREY, false));
+        row.addView(info);
+
+        // ---- Right: Food photo + favourite badge + overlapping ADD / stepper ----
+        FrameLayout mediaBox = new FrameLayout(this);
+        mediaBox.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(this, 114), Ui.dp(this, 124)));
+
+        FrameLayout photo = Ui.foodImage(this, item, 114, 106);
+        FrameLayout.LayoutParams photoLp = new FrameLayout.LayoutParams(
+                Ui.dp(this, 114), Ui.dp(this, 106));
+        photoLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        mediaBox.addView(photo, photoLp);
+
+        TextView heart = Ui.text(this, item.isFavourite ? "♥" : "♡", 16,
                 item.isFavourite ? Ui.PRIMARY : Ui.GREY, true);
-        heart.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 2), 0);
+        heart.setGravity(Gravity.CENTER);
+        heart.setBackground(Ui.rounded(Color.parseColor("#E6FFFFFF"), 16, this));
+        heart.setElevation(Ui.dp(this, 2));
+        heart.setPadding(Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3));
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.gravity = Gravity.TOP | Gravity.END;
+        hlp.setMargins(0, Ui.dp(this, 6), Ui.dp(this, 6), 0);
         heart.setOnClickListener(v -> {
             boolean nowFav = !item.isFavourite;
             db.toggleFavourite(item.id, error -> {
@@ -388,47 +549,39 @@ public class StudentActivity extends Activity {
                     : item.name + " removed from favourites");
             renderMenu();
         });
-        nameRow.addView(heart);
-        info.addView(nameRow);
-        info.addView(Ui.text(this,
-                (item.isVeg ? "🟢 Veg" : "🔴 Non-veg") + "  •  " +
-                        Ui.rupees(item.price) + "  •  pay online (test)", 14, Ui.GREY, false));
-        info.addView(Ui.spacer(this, 6));
+        mediaBox.addView(heart, hlp);
 
-        if (item.stock <= 0) {
-            info.addView(Ui.pill(this, "SOLD OUT", Color.parseColor("#FDE8E8"), Ui.PRIMARY));
-        } else if (item.stock <= 5) {
-            info.addView(Ui.pill(this, "🔥 Only " + item.stock + " left!", Color.parseColor("#FDE8E8"), Ui.PRIMARY));
-        } else if (item.stock <= 10) {
-            info.addView(Ui.pill(this, "Only " + item.stock + " left!", Color.parseColor("#FFF1E0"), Ui.ORANGE));
-        } else {
-            info.addView(Ui.pill(this, item.stock + " portions left", Color.parseColor("#E6F4EA"), Ui.GREEN));
-        }
-        row.addView(info);
-
-        // ADD button / quantity stepper (like Zomato)
         int qty = cart.containsKey(item.id) ? cart.get(item.id) : 0;
+        FrameLayout.LayoutParams btnLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+
         if (!db.isSessionOpenNow(session)) {
-            row.addView(Ui.pill(this, "Closed", Color.parseColor("#EEEEF2"), Ui.GREY));
+            TextView closed = Ui.pill(this, "Closed", Color.parseColor("#F1F5F9"), Ui.GREY);
+            closed.setElevation(Ui.dp(this, 3));
+            mediaBox.addView(closed, btnLp);
         } else if (item.stock > 0) {
             if (qty == 0) {
-                TextView add = Ui.text(this, "ADD +", 15, Ui.GREEN, true);
+                TextView add = Ui.text(this, "ADD +", 14, Ui.GREEN, true);
                 add.setGravity(Gravity.CENTER);
-                add.setBackground(Ui.roundedStroke(Color.parseColor("#E6F4EA"), Ui.GREEN, 10, this));
-                add.setPadding(Ui.dp(this, 18), Ui.dp(this, 9), Ui.dp(this, 18), Ui.dp(this, 9));
+                add.setBackground(Ui.roundedStroke(Ui.WHITE, Color.parseColor("#BBF7D0"), 12, this));
+                add.setElevation(Ui.dp(this, 4));
+                add.setPadding(Ui.dp(this, 20), Ui.dp(this, 7), Ui.dp(this, 20), Ui.dp(this, 7));
                 add.setOnClickListener(v -> changeQty(item, 1));
-                row.addView(add);
+                mediaBox.addView(add, btnLp);
             } else {
                 LinearLayout stepper = Ui.row(this);
-                stepper.setBackground(Ui.rounded(Ui.GREEN, 10, this));
+                stepper.setBackground(Ui.rounded(Ui.GREEN, 12, this));
+                stepper.setElevation(Ui.dp(this, 4));
                 stepper.addView(stepBtn("−", v -> changeQty(item, -1)));
-                TextView q = Ui.text(this, String.valueOf(qty), 16, Ui.WHITE, true);
-                q.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+                TextView q = Ui.text(this, String.valueOf(qty), 15, Ui.WHITE, true);
+                q.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
                 stepper.addView(q);
                 stepper.addView(stepBtn("+", v -> changeQty(item, 1)));
-                row.addView(stepper);
+                mediaBox.addView(stepper, btnLp);
             }
         }
+        row.addView(mediaBox);
         card.addView(row);
         return card;
     }
@@ -515,6 +668,7 @@ public class StudentActivity extends Activity {
         cartButton.setText("Placing…");
         db.placeOrder(session, new HashMap<>(cart), method, paymentId, (error, code) -> {
             placingOrder = false;
+            if (isFinishing() || isDestroyed()) return;
             renderCartBar();
             dialogOpen = true;
             if (error != null) {
@@ -530,7 +684,8 @@ public class StudentActivity extends Activity {
                 return;
             }
             cart.clear();
-            renderCartBar();
+            activeTab = "Orders";
+            refresh();
             new AlertDialog.Builder(this)
                     .setTitle("Order placed 🎉")
                     .setMessage("Paid ✓ (Test) " + Ui.rupees(amount) + " via " + method
@@ -800,8 +955,9 @@ public class StudentActivity extends Activity {
         boolean success = testPaymentShouldSucceed();
         String method = "Netbanking".equals(payMethod)
                 ? "Netbanking (" + selectedBank + ")" : payMethod;
-        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+        poller.postDelayed(() -> {
             processingPayment = false;
+            if (isFinishing() || isDestroyed() || checkoutDialog == null || !checkoutDialog.isShowing()) return;
             if (success) showPaymentSuccess(amount, method, newPaymentId());
             else showPaymentFailure(amount, method);
         }, 1800);

@@ -2,13 +2,14 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F4F6"
+    android:background="#F1F5F9"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingBottom="28dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -17,50 +18,62 @@
             android:gravity="center_horizontal"
             android:orientation="vertical"
             android:paddingLeft="24dp"
-            android:paddingTop="48dp"
+            android:paddingTop="44dp"
             android:paddingRight="24dp"
-            android:paddingBottom="56dp">
+            android:paddingBottom="60dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:letterSpacing="0.16"
+                android:text="MES CAMPUS DINING"
+                android:textColor="#99F6E4"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:layout_marginTop="12dp"
+                android:background="#1E293B"
+                android:gravity="center"
                 android:text="🍛"
-                android:textSize="56sp" />
+                android:textSize="40sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="12dp"
                 android:text="MES Canteen"
                 android:textColor="#FFFFFF"
-                android:textSize="30sp"
+                android:textSize="28sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Pre-order your food • Skip the queue"
-                android:textColor="#FFE9E9"
-                android:textSize="14sp" />
+                android:text="Order ahead • Pay fast • Pick up fresh"
+                android:textColor="#CCFBF1"
+                android:textSize="13sp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="20dp"
-            android:layout_marginTop="-32dp"
-            android:layout_marginRight="20dp"
+            android:layout_marginLeft="18dp"
+            android:layout_marginTop="-36dp"
+            android:layout_marginRight="18dp"
             android:background="@drawable/bg_card"
-            android:elevation="6dp"
+            android:elevation="10dp"
             android:orientation="vertical"
             android:padding="22dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Welcome 👋"
-                android:textColor="#1C1C28"
+                android:text="Sign in to continue"
+                android:textColor="#0F172A"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
@@ -68,83 +81,130 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:layout_marginBottom="16dp"
-                android:text="Login, or register with your college email"
-                android:textColor="#686B78"
-                android:textSize="13sp" />
+                android:layout_marginBottom="18dp"
+                android:text="Use your college email or create a new student account"
+                android:textColor="#64748B"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="5dp"
+                android:letterSpacing="0.06"
+                android:text="FULL NAME (NEW ACCOUNTS)"
+                android:textColor="#475569"
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <EditText
                 android:id="@+id/etName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_input"
-                android:hint="Full name (only for register)"
+                android:hint="e.g. Aflah C"
                 android:inputType="textPersonName"
-                android:padding="14dp"
+                android:padding="13dp"
                 android:singleLine="true"
+                android:textColor="#0F172A"
+                android:textColorHint="#94A3B8"
                 android:textSize="15sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="5dp"
+                android:letterSpacing="0.06"
+                android:text="COLLEGE EMAIL"
+                android:textColor="#475569"
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <EditText
                 android:id="@+id/etEmail"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_input"
-                android:hint="College email"
+                android:hint="student@mesce.ac.in"
                 android:inputType="textEmailAddress"
-                android:padding="14dp"
+                android:padding="13dp"
                 android:singleLine="true"
+                android:textColor="#0F172A"
+                android:textColorHint="#94A3B8"
                 android:textSize="15sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="5dp"
+                android:letterSpacing="0.06"
+                android:text="PASSWORD"
+                android:textColor="#475569"
+                android:textSize="10sp"
+                android:textStyle="bold" />
 
             <EditText
                 android:id="@+id/etPassword"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_input"
-                android:hint="Password"
+                android:hint="Minimum 6 characters"
                 android:inputType="textPassword"
-                android:padding="14dp"
+                android:padding="13dp"
                 android:singleLine="true"
+                android:textColor="#0F172A"
+                android:textColorHint="#94A3B8"
                 android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/btnForgot"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginTop="10dp"
+                android:padding="4dp"
+                android:text="Forgot password?"
+                android:textColor="#0D9488"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btnLogin"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:layout_marginTop="14dp"
                 android:background="@drawable/bg_btn_primary"
+                android:elevation="3dp"
                 android:paddingTop="14dp"
                 android:paddingBottom="14dp"
-                android:text="Login"
+                android:text="Sign In →"
                 android:textAllCaps="false"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnForgot"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:layout_marginBottom="10dp"
                 android:gravity="center"
-                android:padding="6dp"
-                android:text="Forgot password?"
-                android:textColor="#E23744"
-                android:textSize="14sp"
+                android:text="—  NEW TO CANTEEN APP?  —"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btnRegister"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
                 android:background="@drawable/bg_input"
-                android:paddingTop="14dp"
-                android:paddingBottom="14dp"
-                android:text="Create student account"
+                android:paddingTop="13dp"
+                android:paddingBottom="13dp"
+                android:text="Create Student Account"
                 android:textAllCaps="false"
-                android:textColor="#E23744"
+                android:textColor="#0F172A"
                 android:textSize="15sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -152,10 +212,10 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:gravity="center"
-            android:text="Demo admin: admin@canteen / admin123"
-            android:textColor="#9A9CA8"
+            android:text="Manager access: admin@canteen / admin123"
+            android:textColor="#64748B"
             android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

@@ -1,5 +1,8 @@
 package com.mes.canteen;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -37,11 +40,48 @@ public class Firebase {
     private static final String TOKEN = "https://securetoken.googleapis.com/v1/token?key=" + API_KEY;
     private static final String FS = "https://firestore.googleapis.com/v1/projects/"
             + PROJECT + "/databases/(default)/documents";
+    private static final String PREFS = "canteen_session";
 
     /** Current student session (null for the local demo admin). */
-    public static String idToken = null;
-    public static String refreshToken = null;
-    public static String uid = null;
+    public static volatile String idToken = null;
+    public static volatile String refreshToken = null;
+    public static volatile String uid = null;
+    public static volatile String savedRole = null;
+    public static volatile String savedName = null;
+    public static volatile String savedEmail = null;
+    private static Context appCtx = null;
+
+    public static void init(Context c) {
+        if (c == null) return;
+        appCtx = c.getApplicationContext();
+        SharedPreferences sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        idToken = sp.getString("idToken", null);
+        refreshToken = sp.getString("refreshToken", null);
+        uid = sp.getString("uid", null);
+        savedRole = sp.getString("role", null);
+        savedName = sp.getString("name", null);
+        savedEmail = sp.getString("email", null);
+    }
+
+    public static void saveSession(Context c, String role, String name, String email) {
+        if (c != null) appCtx = c.getApplicationContext();
+        savedRole = role;
+        savedName = name;
+        savedEmail = email;
+        persistSession();
+    }
+
+    private static void persistSession() {
+        if (appCtx == null) return;
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("idToken", idToken)
+                .putString("refreshToken", refreshToken)
+                .putString("uid", uid)
+                .putString("role", savedRole)
+                .putString("name", savedName)
+                .putString("email", savedEmail)
+                .apply();
+    }
 
     public static class FbException extends Exception {
         public final int code;
@@ -126,6 +166,7 @@ public class Firebase {
         JSONObject r = http("POST", TOKEN, b, false);
         idToken = r.getString("id_token");
         refreshToken = r.optString("refresh_token", refreshToken);
+        persistSession();
     }
 
     // ---------------- Auth ----------------
@@ -174,6 +215,7 @@ public class Firebase {
         JSONObject r = http("POST", AUTH + "accounts:update?key=" + API_KEY, b, false);
         idToken = r.optString("idToken", idToken);
         refreshToken = r.optString("refreshToken", refreshToken);
+        persistSession();
     }
 
     public static void sendPasswordReset(String email) throws Exception {
@@ -187,6 +229,12 @@ public class Firebase {
         idToken = null;
         refreshToken = null;
         uid = null;
+        savedRole = null;
+        savedName = null;
+        savedEmail = null;
+        if (appCtx != null) {
+            appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+        }
     }
 
     // ---------------- Firestore documents ----------------

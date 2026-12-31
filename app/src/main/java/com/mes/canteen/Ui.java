@@ -26,22 +26,22 @@ import java.util.Map;
  */
 public class Ui {
 
-    // Brand colours (warm food-app orange/red)
-    public static final int PRIMARY = Color.parseColor("#E23744");   // Zomato-like red
-    public static final int ORANGE  = Color.parseColor("#FC8019");   // Swiggy-like orange
-    public static final int DARK    = Color.parseColor("#1C1C28");
-    public static final int GREY    = Color.parseColor("#686B78");
-    public static final int LIGHT   = Color.parseColor("#F4F4F6");
-    public static final int GREEN   = Color.parseColor("#24963F");
+    // Brand colours (Midnight Navy + Teal-Emerald + Amber modern dining theme)
+    public static final int PRIMARY = Color.parseColor("#0D9488");   // Vibrant teal-emerald
+    public static final int ORANGE  = Color.parseColor("#D97706");   // Warm amber-gold
+    public static final int DARK    = Color.parseColor("#0F172A");   // Midnight navy ink
+    public static final int GREY    = Color.parseColor("#64748B");   // Slate grey
+    public static final int LIGHT   = Color.parseColor("#F1F5F9");   // Cool ice-slate canvas
+    public static final int GREEN   = Color.parseColor("#059669");   // Crisp emerald green
     public static final int WHITE   = Color.WHITE;
 
     // Soft background colours for food photo placeholders
     private static final int[][] PLACEHOLDERS = {
-            {Color.parseColor("#FFE3C2"), Color.parseColor("#FFC98A")},
-            {Color.parseColor("#FFD6D6"), Color.parseColor("#FFABAB")},
-            {Color.parseColor("#D9F2D0"), Color.parseColor("#A9DF97")},
-            {Color.parseColor("#FFF3B0"), Color.parseColor("#FFE066")},
-            {Color.parseColor("#D6E9FF"), Color.parseColor("#A8CCFF")},
+            {Color.parseColor("#CCFBF1"), Color.parseColor("#99F6E4")},
+            {Color.parseColor("#FEF3C7"), Color.parseColor("#FDE68A")},
+            {Color.parseColor("#E0E7FF"), Color.parseColor("#C7D2FE")},
+            {Color.parseColor("#FCE7F3"), Color.parseColor("#FBCFE8")},
+            {Color.parseColor("#DCFCE7"), Color.parseColor("#BBF7D0")},
     };
 
     public static int dp(Context c, int v) {
@@ -62,8 +62,8 @@ public class Ui {
     }
 
     public static GradientDrawable headerGradient() {
-        return new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{PRIMARY, ORANGE});
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{DARK, PRIMARY});
     }
 
     public static TextView text(Context c, String s, float sizeSp, int color, boolean bold) {
@@ -75,12 +75,12 @@ public class Ui {
         return t;
     }
 
-    /** White rounded card with soft border, like food-app menu cards. */
+    /** White rounded card with crisp slate border. */
     public static LinearLayout card(Context c) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedStroke(WHITE, Color.parseColor("#E8E8EC"), 16, c));
-        card.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 14));
+        card.setBackground(roundedStroke(WHITE, Color.parseColor("#E2E8F0"), 18, c));
+        card.setPadding(dp(c, 16), dp(c, 15), dp(c, 16), dp(c, 15));
         card.setElevation(dp(c, 2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

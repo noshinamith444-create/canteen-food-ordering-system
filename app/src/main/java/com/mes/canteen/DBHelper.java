@@ -88,6 +88,9 @@ public class DBHelper {
     public interface CodeCb { void done(String error, String code); }
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
+    private static final ExecutorService POLL_EXEC = Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.atomic.AtomicBoolean pollingInFlight =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     // ---- in-memory cache (filled by loadAll) ----
@@ -189,7 +192,9 @@ public class DBHelper {
      * the first time anyone opens the app with an empty menu.
      */
     public void loadAll(Cb cb) {
-        run(() -> {
+        if (!pollingInFlight.compareAndSet(false, true)) return;
+        POLL_EXEC.execute(() -> {
+            String error = null;
             try {
                 List<Firebase.Doc> menuDocs = Firebase.list("menu_items");
                 if (menuDocs.isEmpty()) {
@@ -228,9 +233,13 @@ public class DBHelper {
                     loadedOnce = true;
                 });
             } catch (Exception e) {
-                throw new RuntimeException(message(e));
+                error = message(e);
+            } finally {
+                pollingInFlight.set(false);
             }
-        }, cb);
+            final String err = error;
+            if (cb != null) MAIN.post(() -> cb.done(err));
+        });
     }
 
     private void seedMenu() throws Exception {
@@ -518,12 +527,15 @@ public class DBHelper {
                     throw new Exception("Ordering is blocked until " + until
                             + " because of no-show orders.");
                 }
+                Set<String> activeCodes = new HashSet<>();
                 for (Firebase.Doc d : Firebase.list("orders")) {
                     Order o = readOrder(d);
-                    if (o.userId.equals(Firebase.uid)
-                            && (STATUS_PENDING.equals(o.status) || STATUS_READY.equals(o.status)))
-                        throw new Exception("You already have an active order. "
-                                + "Collect or cancel it before ordering again.");
+                    if (STATUS_PENDING.equals(o.status) || STATUS_READY.equals(o.status)) {
+                        if (o.code != null && !o.code.isEmpty()) activeCodes.add(o.code);
+                        if (o.userId.equals(Firebase.uid))
+                            throw new Exception("You already have an active order. "
+                                    + "Collect or cancel it before ordering again.");
+                    }
                 }
 
                 double total = 0;
@@ -541,7 +553,12 @@ public class DBHelper {
                             new JSONObject().put("fields", f)));
                 }
 
-                code = "A-" + (100 + new Random().nextInt(900));
+                Random rng = new Random();
+                for (int attempt = 0; attempt < 50; attempt++) {
+                    String candidate = "A-" + (100 + rng.nextInt(900));
+                    if (!activeCodes.contains(candidate)) { code = candidate; break; }
+                }
+                if (code == null) code = "A-" + (1000 + rng.nextInt(9000));
                 JSONObject f = new JSONObject();
                 f.put("studentUid", Firebase.str(Firebase.uid));
                 f.put("studentName", Firebase.str(user == null ? "" : user.name));

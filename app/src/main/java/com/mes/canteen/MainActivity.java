@@ -29,6 +29,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Firebase.init(this);
+        if ("admin".equals(Firebase.savedRole)) {
+            openAdmin();
+            return;
+        }
+        if ("student".equals(Firebase.savedRole) && Firebase.uid != null && Firebase.refreshToken != null) {
+            openStudent(Firebase.savedName == null ? "Student" : Firebase.savedName,
+                    Firebase.savedEmail == null ? "" : Firebase.savedEmail);
+            return;
+        }
         setContentView(R.layout.activity_main);
 
         etName = findViewById(R.id.etName);
@@ -47,6 +57,7 @@ public class MainActivity extends Activity {
             }
             if ("admin@canteen".equals(email) && "admin123".equals(password)) {
                 Firebase.clearSession();
+                Firebase.saveSession(this, "admin", "Canteen Manager", email);
                 openAdmin();
                 return;
             }
@@ -107,6 +118,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) { error = DBHelper.message(e); }
             final String err = error;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 setBusy(false, null);
                 if (err != null) { toast(err); return; }
                 new AlertDialog.Builder(this)
@@ -147,6 +159,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) { error = DBHelper.message(e); }
             final String err = error, finalName = name;
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 setBusy(false, null);
                 if (err != null) { toast(err); return; }
                 openStudent(finalName, email);
@@ -162,6 +175,7 @@ public class MainActivity extends Activity {
     }
 
     private void openStudent(String name, String email) {
+        Firebase.saveSession(this, "student", name, email);
         Intent intent = new Intent(this, StudentActivity.class);
         intent.putExtra("user_id", Firebase.uid);
         intent.putExtra("user_name", name);

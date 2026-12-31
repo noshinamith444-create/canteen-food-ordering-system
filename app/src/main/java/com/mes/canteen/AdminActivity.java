@@ -82,12 +82,20 @@ public class AdminActivity extends Activity {
         poller.removeCallbacksAndMessages(null);
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        polling = false;
+        poller.removeCallbacksAndMessages(null);
+    }
+
     /** Refresh menu/stock/orders from Firestore (multi-phone sync).
      *  While the manager is typing (add-item form open, search focused
      *  or a dialog open) only safe parts re-render, so input/focus
      *  is never lost. */
     private void loadFromCloud(boolean first) {
         db.loadAll(error -> {
+            if (isFinishing() || isDestroyed()) return;
             if (error != null) {
                 if (first || !db.loadedOnce)
                     toast("Could not load from server: " + error);
@@ -138,15 +146,19 @@ public class AdminActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackground(Ui.headerGradient());
-        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 28), Ui.dp(this, 20), Ui.dp(this, 20));
+        android.graphics.drawable.GradientDrawable hBg = Ui.headerGradient();
+        float r = Ui.dp(this, 26);
+        hBg.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        header.setBackground(hBg);
+        header.setElevation(Ui.dp(this, 4));
+        header.setPadding(Ui.dp(this, 20), Ui.dp(this, 26), Ui.dp(this, 20), Ui.dp(this, 20));
         LinearLayout top = Ui.row(this);
-        TextView title = Ui.text(this, "Canteen Manager 🧑‍🍳", 20, Ui.WHITE, true);
+        TextView title = Ui.text(this, "Canteen Manager 🧑‍🍳", 21, Ui.WHITE, true);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         top.addView(title);
-        TextView logout = Ui.text(this, "Logout", 13, Ui.WHITE, true);
+        TextView logout = Ui.text(this, "Logout", 12, Ui.WHITE, true);
         logout.setBackground(Ui.rounded(Color.parseColor("#33FFFFFF"), 20, this));
-        logout.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        logout.setPadding(Ui.dp(this, 13), Ui.dp(this, 7), Ui.dp(this, 13), Ui.dp(this, 7));
         logout.setOnClickListener(v -> {
             Firebase.clearSession();
             startActivity(new Intent(this, MainActivity.class));
@@ -154,8 +166,8 @@ public class AdminActivity extends Activity {
         });
         top.addView(logout);
         header.addView(top);
-        header.addView(Ui.text(this, "Menu, stock, orders and daily sales", 13,
-                Color.parseColor("#FFE9E9"), false));
+        header.addView(Ui.text(this, "Menu, stock, orders & daily sales", 12,
+                Color.parseColor("#FFF0E8"), false));
         root.addView(header);
 
         tabsBox = Ui.row(this);
@@ -602,20 +614,27 @@ public class AdminActivity extends Activity {
         if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
-        String base64 = encodePhoto(uri);
-        if (base64 == null) {
-            toast("Could not load that photo");
-            return;
-        }
-        if (imageForItemId != null) {
-            db.updateMenuPhoto(imageForItemId, base64,
-                    error -> afterWrite(error == null ? "Photo updated ✓" : null, error));
-        } else {
-            pendingPhotoBase64 = base64;
-            toast("Photo selected ✓");
-            refresh();
-        }
+        final String targetItemId = imageForItemId;
         imageForItemId = null;
+        toast("Processing photo…");
+        new Thread(() -> {
+            String base64 = encodePhoto(uri);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (base64 == null) {
+                    toast("Could not load that photo");
+                    return;
+                }
+                if (targetItemId != null) {
+                    db.updateMenuPhoto(targetItemId, base64,
+                            error -> afterWrite(error == null ? "Photo updated ✓" : null, error));
+                } else {
+                    pendingPhotoBase64 = base64;
+                    toast("Photo selected ✓");
+                    refresh();
+                }
+            });
+        }).start();
     }
 
     /**
