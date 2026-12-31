@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Canteen demo: open until 30 Jun 2027, only these collections.
+    // Manager login is app-local (no Firebase token), so rules cannot
+    // yet tell the manager apart from anyone else. Replaces the
+    // 30-day test-mode rules that would have expired ~23 Jan 2027.
+    // TODO (proper lock): give the manager a real Firebase account,
+    // then enforce student-vs-manager role-based access here.
+    match /menu_items/{doc} { allow read, write: if request.time < timestamp.date(2027, 6, 30); }
+    match /orders/{doc}     { allow read, write: if request.time < timestamp.date(2027, 6, 30); }
+    match /users/{doc}      { allow read, write: if request.time < timestamp.date(2027, 6, 30); }
+    match /settings/{doc}   { allow read, write: if request.time < timestamp.date(2027, 6, 30); }
+  }
+}
